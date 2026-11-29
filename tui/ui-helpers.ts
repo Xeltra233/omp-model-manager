@@ -8,7 +8,7 @@
 //   - auth 状态文本化为 key/env/cmd/auth?，避免把可选的外部认证误报成缺失
 //   - contextWindow 用 K/M 简写
 
-import { truncateToWidth, visibleWidth } from "@oh-my-pi/pi-tui";
+import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { t } from "../i18n.ts";
 import { getApiKeyEnvVarName, getAuthStatusText, getProviderDisplayName } from "../state-document.ts";
 import { getClientHeaderProfileDisplay, getClientHeaderProfileLabel, resolveClientHeaderProfile } from "../presets/client-headers.ts";
@@ -45,7 +45,7 @@ interface FixedColumn {
 }
 
 export function fitColumn(text: string, columns: number, align: ColumnAlign = "left"): string {
-	const clipped = truncateToWidth(text, columns, "…");
+	const clipped = truncate(text, columns, "…");
 	const pad = " ".repeat(Math.max(0, columns - visibleWidth(clipped)));
 	return align === "right" ? pad + clipped : clipped + pad;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Key, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+import { Key } from "./terminal-keys.ts";
 import {
 	showPersistentFormMenu,
 	showPersistentShortcutMenu,
@@ -12,7 +13,6 @@ import {
 
 interface MenuHarness {
 	component: {
-		focused: boolean;
 		handleInput(input: string): void;
 		render(width: number): string[];
 	};
@@ -32,7 +32,7 @@ function openMenu(
 			custom(factory: any) {
 				return new Promise((resolve) => {
 					component = factory(
-						{ requestRender() {}, ...(terminalRows > 0 ? { terminal: { rows: terminalRows } } : {}) },
+						{ requestRender() {}, size: () => ({ columns: 80, rows: terminalRows }) },
 						{
 							fg: (_color: string, text: string) => text,
 							bg: (_color: string, text: string) => text,
@@ -53,16 +53,15 @@ function openMenu(
 	return { component, outcome };
 }
 
-test("搜索组件暴露 Focusable 光标并支持中文光标内编辑", async () => {
+test("搜索组件显示输入光标并支持中文光标内编辑", async () => {
 	const menu = openMenu([{ id: "model", label: "模型 Alpha" }], { index: 0 });
-	menu.component.focused = true;
 	menu.component.handleInput("/");
 	menu.component.handleInput("模型");
-	assert.match(menu.component.render(80).join("\n"), /模型<CURSOR>/);
+	assert.match(menu.component.render(80).join("\n"), /模型▌/);
 
 	menu.component.handleInput(Key.left);
 	menu.component.handleInput("新");
-	assert.match(menu.component.render(80).join("\n"), /模新<CURSOR>▌型/);
+	assert.match(menu.component.render(80).join("\n"), /模新▌型/);
 
 	menu.component.handleInput(Key.escape);
 	menu.component.handleInput(Key.escape);
@@ -71,12 +70,11 @@ test("搜索组件暴露 Focusable 光标并支持中文光标内编辑", async 
 
 test("长搜索词在窄终端中保持输入光标可见", async () => {
 	const menu = openMenu([{ id: "model", label: "模型" }], { index: 0 });
-	menu.component.focused = true;
 	menu.component.handleInput("/");
 	menu.component.handleInput("这是一个很长的中文搜索关键词");
 	const searchLine = menu.component.render(16).find((line) => line.includes("搜索："));
 	assert.ok(searchLine);
-	assert.match(searchLine, /<CURSOR>/);
+	assert.match(searchLine, /▌/);
 	assert.ok(visibleWidth(searchLine) <= 16);
 	menu.component.handleInput(Key.escape);
 	menu.component.handleInput(Key.escape);
@@ -289,7 +287,7 @@ test("横向切换在组件内完成，不销毁重建菜单", async () => {
 			custom(factory: any) {
 				return new Promise((resolve) => {
 					component = factory(
-						{ requestRender() {} },
+						{ requestRender() {}, size: () => ({ columns: 80, rows: 0 }) },
 						{
 							fg: (_color: string, text: string) => text,
 							bg: (_color: string, text: string) => text,

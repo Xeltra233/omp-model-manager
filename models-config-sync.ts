@@ -9,7 +9,7 @@ import {
 	getAgentDir,
 	type ExtensionCommandContext,
 } from "@oh-my-pi/pi-coding-agent";
-import { createRequire } from "node:module";
+import settingsFileLock from "proper-lockfile";
 import { join } from "node:path";
 import { minimatch } from "minimatch";
 import { buildModelThinkingConfig } from "./anthropic-thinking.ts";
@@ -355,15 +355,6 @@ function removeEnabledProviderPatterns(patterns: string[], providerId: string): 
 	return patterns.filter((pattern) => !splitThinkingSuffix(pattern).base.toLowerCase().startsWith(providerPrefix));
 }
 
-interface SettingsFileLock {
-	lock(path: string, options: {
-		realpath: false;
-		retries: { retries: number; factor: number; minTimeout: number; maxTimeout: number };
-	}): Promise<() => Promise<void>>;
-}
-
-const require = createRequire(import.meta.url);
-const settingsFileLock = require("proper-lockfile") as SettingsFileLock;
 
 interface LockedSettingsUpdate {
 	configured: boolean;

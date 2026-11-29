@@ -2,7 +2,7 @@
 
 [English](./README.en.md) · 简体中文
 
-[![OMP](https://img.shields.io/badge/OMP-%3E%3D18.0.0-6f42c1)](https://github.com/can1357/oh-my-pi)
+[![OMP](https://img.shields.io/badge/OMP-%3E%3D19.2.1-6f42c1)](https://github.com/can1357/oh-my-pi)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 [![Upstream](https://img.shields.io/badge/upstream-pi--model--manager-2f81f7.svg)](https://github.com/Qihuanxishini/pi-model-manager)
 
@@ -53,6 +53,8 @@ OpenAI (openai)
 ---
 
 ## 安装与使用
+
+要求 **OMP 19.2.1 或更新版本**。插件使用当前 TUI 的键盘解码与文本宽度接口，不再依赖旧版 `CURSOR_MARKER`、`Key` 或 `BorderedLoader` 导出。
 
 ### 安装方式
 

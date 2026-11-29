@@ -6,7 +6,9 @@
 //   - 提供"从上游拉取模型 ID 列表"入口（OpenAI/Anthropic/Google）
 //   - 视觉支持用开关式 select，保存时仍映射为 text / text,image
 
-import { BorderedLoader, type ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
+import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { resolveAnthropicThinkingProtocol } from "../anthropic-thinking.ts";
 import { t } from "../i18n.ts";
 import { resolveClientHeaderProfile } from "../presets/client-headers.ts";
@@ -168,19 +170,39 @@ async function pickModelFromUpstream(
 		httpProxyUrl: draft.httpProxyUrl,
 		clientHeaderCaptures,
 	};
-	const outcome = await ctx.ui.custom<ModelListFetchOutcome>((tui, theme, _keybindings, done) => {
-		const loader = new BorderedLoader(tui, theme, t("正在拉取模型列表，总计最多 10 秒…"), { cancellable: true });
+	const outcome = await ctx.ui.custom<ModelListFetchOutcome>((_tui, theme, _keybindings, done) => {
+		const controller = new AbortController();
 		let settled = false;
 		const finish = (result: ModelListFetchOutcome) => {
 			if (settled) return;
 			settled = true;
 			done(result);
 		};
-		loader.onAbort = () => finish({ status: "cancelled" });
-		fetchModelIds(params, loader.signal)
+		fetchModelIds(params, controller.signal)
 			.then(finish)
 			.catch((error) => finish({ status: "failed", message: error instanceof Error ? error.message : String(error) }));
-		return loader;
+		return {
+			handleInput(data: string): void {
+				const key = decodeKey(data, { kitty: true, backspaceIsCtrl: false });
+				if (key?.kind !== "release" && (key?.id === "escape" || key?.id === "ctrl+c")) {
+					finish({ status: "cancelled" });
+					controller.abort();
+				}
+			},
+			render(width: number): string[] {
+				const border = theme.fg("borderMuted", "─".repeat(Math.max(0, width)));
+				return [
+					border,
+					truncate(theme.fg("accent", t("正在拉取模型列表，总计最多 10 秒…")), width),
+					truncate(theme.fg("dim", `Esc ${t("返回")}`), width),
+					border,
+				];
+			},
+			dispose(): void {
+				settled = true;
+				controller.abort();
+			},
+		};
 	});
 	if (outcome.status === "cancelled") return;
 	if (outcome.status === "failed") {

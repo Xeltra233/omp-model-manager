@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 
 const agentDir = await mkdtemp(join(tmpdir(), "pi-model-manager-i18n-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;

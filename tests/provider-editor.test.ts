@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Key } from "@earendil-works/pi-tui";
+import { Key } from "./terminal-keys.ts";
 import { editProvider } from "../tui/editor-provider.ts";
 import type { ProviderDraft } from "../types.ts";
 
@@ -34,7 +34,7 @@ test("Chat 接入的协议兼容支持左右键两态切换并显示说明", asy
 			custom(factory: any) {
 				return new Promise((resolve) => {
 					component = factory(
-						{ requestRender() {} },
+						{ requestRender() {}, size: () => ({ columns: 100, rows: 0 }) },
 						{
 							fg: (_color: string, text: string) => text,
 							bg: (_color: string, text: string) => text,

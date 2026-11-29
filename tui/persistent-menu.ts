@@ -7,7 +7,8 @@
 // 表单页另有 Ctrl+S 保存；列表页可注册单键快捷操作，并用 / 做轻量过滤。
 
 import type { ExtensionCommandContext, Theme } from "@oh-my-pi/pi-coding-agent";
-import { CURSOR_MARKER, Key, matchesKey, truncateToWidth, visibleWidth } from "@oh-my-pi/pi-tui";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
+import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { t } from "../i18n.ts";
 
 export interface MenuRow {
@@ -184,7 +185,6 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 		let searchActive = false;
 		let searchQuery = "";
 		let searchCursor = 0;
-		let focused = false;
 		const configuredVisibleRows = options.visibleRows ?? 18;
 		// [喵喵喵]: 真实可见行数要减去本帧的标题/摘要/详情/提示，每帧在 render 里重算，
 		// 翻页也必须用同一个值，否则矮终端上 PgUp/PgDn 会跳过看不见的行。
@@ -260,15 +260,15 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 		// 输入态显示带光标的搜索行；Tab 退出后仍需告知用户过滤仍生效。
 		const renderQueryLine = (width: number): string => {
 			if (!searchActive) {
-				return truncateToWidth(`${theme.fg("dim", t("过滤："))}${searchQuery}`, width, "");
+				return truncate(`${theme.fg("dim", t("过滤："))}${searchQuery}`, width, "");
 			}
-			const cursorGlyph = focused ? `${CURSOR_MARKER}${theme.fg("accent", "▌")}` : "";
+			const cursorGlyph = theme.fg("accent", "▌");
 			const searchPrefix = theme.fg("accent", t("搜索："));
 			const queryWidth = Math.max(0, width - visibleWidth(searchPrefix));
 			const queryDisplay = searchQuery
 				? fitSearchQueryAroundCursor(searchQuery, searchCursor, cursorGlyph, queryWidth)
 				: `${cursorGlyph}${theme.fg("dim", t("<输入关键词>"))}`;
-			return truncateToWidth(`${searchPrefix}${queryDisplay}`, width, "");
+			return truncate(`${searchPrefix}${queryDisplay}`, width, "");
 		};
 
 		const getHints = (): MenuHint[] => {
@@ -280,30 +280,26 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 			return hints;
 		};
 
-		// 终端高度未知（如测试环境）时不限制总行数，交由调用方配置的 visibleRows 控制。
+		// 未知高度不限制总行数，交由调用方配置的 visibleRows 控制。
 		const getRowBudget = (): number => {
-			const terminalRows = tui.terminal?.rows ?? 0;
+			const terminalRows = tui.size().rows;
 			if (terminalRows <= 0) return Number.POSITIVE_INFINITY;
 			return Math.max(MIN_MENU_ROWS, terminalRows - RESERVED_TERMINAL_ROWS);
 		};
 
 		return {
-			get focused(): boolean {
-				return focused;
-			},
-			set focused(value: boolean) {
-				focused = value;
-			},
-			invalidate(): void {},
 			handleInput(data: string): void {
-				if (createSaveAction && matchesKey(data, Key.ctrl("s"))) {
+				const key = decodeKey(data, { kitty: true, backspaceIsCtrl: false });
+				if (key?.kind === "release") return;
+				const text = key?.text ?? data;
+				if (createSaveAction && key?.id === "ctrl+s") {
 					syncCursor(getActiveRows());
 					done(createSaveAction());
 					return;
 				}
-				const horizontalDirection: HorizontalDirection | undefined = matchesKey(data, Key.left)
+				const horizontalDirection: HorizontalDirection | undefined = key?.id === "left"
 					? "left"
-					: matchesKey(data, Key.right)
+					: key?.id === "right"
 						? "right"
 						: undefined;
 				if (horizontalDirection && onAdjust) {
@@ -319,7 +315,7 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 					return;
 				}
 
-				if (searchable && (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c")))) {
+				if (searchable && (key?.id === "escape" || key?.id === "ctrl+c")) {
 					if (clearSearch()) return;
 					done({ type: "cancel" } as TAction);
 					return;
@@ -327,72 +323,73 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 
 				if (searchable && searchActive) {
 					const queryCharacters = Array.from(searchQuery);
-					if (matchesKey(data, Key.backspace)) {
+					if (key?.id === "backspace") {
 						if (searchCursor > 0) {
 							queryCharacters.splice(searchCursor - 1, 1);
 							replaceSearchQuery(queryCharacters.join(""), searchCursor - 1);
 						}
 						return;
 					}
-					if (matchesKey(data, Key.delete)) {
+					if (key?.id === "delete") {
 						if (searchCursor < queryCharacters.length) {
 							queryCharacters.splice(searchCursor, 1);
 							replaceSearchQuery(queryCharacters.join(""), searchCursor);
 						}
 						return;
 					}
-					if (matchesKey(data, Key.left)) {
+					if (key?.id === "left") {
 						searchCursor = Math.max(0, searchCursor - 1);
 						requestRender();
 						return;
 					}
-					if (matchesKey(data, Key.right)) {
+					if (key?.id === "right") {
 						searchCursor = Math.min(queryCharacters.length, searchCursor + 1);
 						requestRender();
 						return;
 					}
-					if (matchesKey(data, Key.home)) {
+					if (key?.id === "home") {
 						searchCursor = 0;
 						requestRender();
 						return;
 					}
-					if (matchesKey(data, Key.end)) {
+					if (key?.id === "end") {
 						searchCursor = queryCharacters.length;
 						requestRender();
 						return;
 					}
 					// [喵喵喵]: Tab 只退出输入态并保留过滤结果，让用户搜到目标后还能按单字母快捷键；Esc 才清空。
-					if (matchesKey(data, Key.tab)) {
+					if (key?.id === "tab") {
 						searchActive = false;
 						requestRender();
 						return;
 					}
-					if (matchesKey(data, Key.enter)) {
+					if (key?.id === "enter") {
 						pickSelected();
 						return;
 					}
-					if (isSearchTextInput(data)) {
-						queryCharacters.splice(searchCursor, 0, ...Array.from(data));
-						replaceSearchQuery(queryCharacters.join(""), searchCursor + Array.from(data).length);
+					if (isSearchTextInput(text)) {
+						const inserted = Array.from(text);
+						queryCharacters.splice(searchCursor, 0, ...inserted);
+						replaceSearchQuery(queryCharacters.join(""), searchCursor + inserted.length);
 						return;
 					}
 				}
 
 				// [喵喵喵]: 提示里快捷键显示为大写，因此 Shift 组合也必须命中同一个动作。
-				const shortcut = shortcuts.find((candidate) => candidate.input.toLowerCase() === data.toLowerCase());
+				const shortcut = shortcuts.find((candidate) => candidate.input.toLowerCase() === text.toLowerCase());
 				if (shortcut) {
 					syncCursor(getActiveRows());
 					done({ type: "shortcut", shortcut: shortcut.shortcut } as TAction);
 					return;
 				}
-				if (searchable && searchQuery && matchesKey(data, Key.tab)) {
+				if (searchable && searchQuery && key?.id === "tab") {
 					recordLastValidRowIndex();
 					searchActive = true;
 					searchCursor = Array.from(searchQuery).length;
 					requestRender();
 					return;
 				}
-				if (searchable && data === "/") {
+				if (searchable && text === "/") {
 					recordLastValidRowIndex();
 					searchActive = true;
 					searchCursor = Array.from(searchQuery).length;
@@ -400,37 +397,37 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 					return;
 				}
 
-				if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) {
+				if (key?.id === "escape" || key?.id === "ctrl+c") {
 					done({ type: "cancel" } as TAction);
 					return;
 				}
-				if (matchesKey(data, Key.enter)) {
+				if (key?.id === "enter") {
 					pickSelected();
 					return;
 				}
 
 				const activeRows = getActiveRows();
-				if (matchesKey(data, Key.up)) {
+				if (key?.id === "up") {
 					moveSelection(Math.max(0, selectedIndex - 1));
 					return;
 				}
-				if (matchesKey(data, Key.down)) {
+				if (key?.id === "down") {
 					moveSelection(Math.min(activeRows.length - 1, selectedIndex + 1));
 					return;
 				}
-				if (matchesKey(data, Key.pageUp)) {
+				if (key?.id === "pageUp") {
 					moveSelection(Math.max(0, selectedIndex - viewportRows));
 					return;
 				}
-				if (matchesKey(data, Key.pageDown)) {
+				if (key?.id === "pageDown") {
 					moveSelection(Math.min(activeRows.length - 1, selectedIndex + viewportRows));
 					return;
 				}
-				if (matchesKey(data, Key.home)) {
+				if (key?.id === "home") {
 					moveSelection(0);
 					return;
 				}
-				if (matchesKey(data, Key.end)) {
+				if (key?.id === "end") {
 					moveSelection(activeRows.length - 1);
 					return;
 				}
@@ -446,14 +443,14 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 					?? options.summaryLines
 					?? (help ? help.split("\n") : []);
 				const summaryLines = summarySource
-					.map((line) => truncateToWidth(theme.fg("dim", line), width));
+					.map((line) => truncate(theme.fg("dim", line), width));
 				const searchLine = searchable && (searchActive || searchQuery) ? renderQueryLine(width) : undefined;
 				const tableHeaderText = typeof options.tableHeader === "function"
 					? options.tableHeader(width, theme)
 					: options.tableHeader;
 				// [喵喵喵]: 详情文本由调用方按语义着色，这里只负责裁剪，避免外层样式与内层 reset 互相打断。
 				const detailLines = (options.getDetailLines?.(activeRows[selectedIndex], theme) ?? [])
-					.map((line) => truncateToWidth(line, width));
+					.map((line) => truncate(line, width));
 
 				// [喵喵喵]: 矮终端下按优先级降级：上下边框、标题、快捷键提示和最小列表必须保留，
 				// 剩余空间才依次发给搜索行、表头、摘要、详情；否则总行数超过终端高度时底部提示会被裁掉。
@@ -478,16 +475,16 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 
 				const headLines: string[] = [
 					border,
-					truncateToWidth(theme.fg("accent", theme.bold(title)), width),
+					truncate(theme.fg("accent", theme.bold(title)), width),
 				];
 				if (showSummary) headLines.push(...summaryLines);
 				if (showSearchLine) headLines.push(searchLine!);
 				headLines.push("");
-				if (showTableHeader) headLines.push(truncateToWidth(theme.fg("dim", tableHeaderText!), width));
+				if (showTableHeader) headLines.push(truncate(theme.fg("dim", tableHeaderText!), width));
 
 				const tailLines: string[] = [];
 				if (showDetail) tailLines.push("", border, ...detailLines);
-				if (hintLines.length > 0) tailLines.push("", ...hintLines.map((line) => truncateToWidth(line, width)));
+				if (hintLines.length > 0) tailLines.push("", ...hintLines.map((line) => truncate(line, width)));
 				tailLines.push(border);
 
 				const windowStart = Math.max(
@@ -501,14 +498,14 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 				const bodyLines: string[] = [];
 				if (shownRows.length === 0) {
 					const emptyLabel = searchQuery ? t("无匹配项：{query}", { query: searchQuery }) : options.emptyLabel ?? t("暂无条目");
-					bodyLines.push(truncateToWidth(theme.fg("dim", `  ${emptyLabel}`), width));
+					bodyLines.push(truncate(theme.fg("dim", `  ${emptyLabel}`), width));
 				} else {
 					for (let offset = 0; offset < shownRows.length; offset += 1) {
 						const row = shownRows[offset]!;
 						const selected = windowStart + offset === selectedIndex;
 						const prefix = selected ? "❯ " : "  ";
 						const rowLabel = options.formatRow?.(row, Math.max(0, contentWidth - visibleWidth(prefix)), theme) ?? row.label;
-						const rowText = truncateToWidth(`${prefix}${rowLabel}`, contentWidth);
+						const rowText = truncate(`${prefix}${rowLabel}`, contentWidth);
 						// [喵喵喵]: 选中行用背景色而不是整行前景色，列内的语义色才不会被抹平。
 						const styledRow = selected ? theme.bg("selectedBg", padToVisibleWidth(rowText, contentWidth)) : rowText;
 						bodyLines.push(scrolling
@@ -521,7 +518,7 @@ function createPersistentMenu<TAction extends MenuAction | FormMenuAction | Shor
 					}
 				}
 
-				return [...headLines, ...bodyLines, ...tailLines].map((line) => truncateToWidth(line, width));
+				return [...headLines, ...bodyLines, ...tailLines].map((line) => truncate(line, width));
 			},
 		};
 	});

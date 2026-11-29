@@ -3,7 +3,8 @@
 // 已拉取模型列表的本地选择器：8 行分页 + 直接输入搜索 + 匹配排序。
 
 import type { ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
-import { CURSOR_MARKER, Key, matchesKey, truncateToWidth } from "@oh-my-pi/pi-tui";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
+import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { t } from "../i18n.ts";
 import { padLabel } from "./persistent-menu.ts";
 
@@ -142,7 +143,6 @@ export async function pickModelIdFromList(
 		let searchText = "";
 		let matchedModelIds = sortModelIdsForSearch(sortedModelIds, searchText);
 		let selectedIndex = clampSelectedIndex(matchedModelIds.indexOf(normalizedCurrentModelId), matchedModelIds.length);
-		let focused = false;
 
 		const requestRender = (): void => {
 			selectedIndex = clampSelectedIndex(selectedIndex, matchedModelIds.length);
@@ -174,55 +174,51 @@ export async function pickModelIdFromList(
 		};
 
 		return {
-			get focused(): boolean {
-				return focused;
-			},
-			set focused(value: boolean) {
-				focused = value;
-			},
-			invalidate(): void {},
 			handleInput(data: string): void {
-				if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) {
+				const key = decodeKey(data, { kitty: true, backspaceIsCtrl: false });
+				if (key?.kind === "release") return;
+				const text = key?.text ?? data;
+				if (key?.id === "escape" || key?.id === "ctrl+c") {
 					done(undefined);
 					return;
 				}
-				if (matchesKey(data, Key.enter)) {
+				if (key?.id === "enter") {
 					const selectedModelId = matchedModelIds[selectedIndex];
 					if (selectedModelId) done(selectedModelId);
 					return;
 				}
-				if (matchesKey(data, Key.backspace)) {
+				if (key?.id === "backspace") {
 					if (searchText.length > 0) replaceSearchText(Array.from(searchText).slice(0, -1).join(""));
 					return;
 				}
-				if (matchesKey(data, Key.up)) {
+				if (key?.id === "up") {
 					moveSelection(-1);
 					return;
 				}
-				if (matchesKey(data, Key.down)) {
+				if (key?.id === "down") {
 					moveSelection(1);
 					return;
 				}
-				if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.left)) {
+				if (key?.id === "pageUp" || key?.id === "left") {
 					movePage(-1);
 					return;
 				}
-				if (matchesKey(data, Key.pageDown) || matchesKey(data, Key.right)) {
+				if (key?.id === "pageDown" || key?.id === "right") {
 					movePage(1);
 					return;
 				}
-				if (matchesKey(data, Key.home)) {
+				if (key?.id === "home") {
 					selectedIndex = 0;
 					requestRender();
 					return;
 				}
-				if (matchesKey(data, Key.end)) {
+				if (key?.id === "end") {
 					selectedIndex = Math.max(0, matchedModelIds.length - 1);
 					requestRender();
 					return;
 				}
-				if (isPlainTextInput(data)) {
-					replaceSearchText(searchText + data);
+				if (isPlainTextInput(text)) {
+					replaceSearchText(searchText + text);
 				}
 			},
 			render(width: number): string[] {
@@ -230,7 +226,7 @@ export async function pickModelIdFromList(
 				const pageStart = getPageStart(selectedIndex);
 				const visibleModelIds = matchedModelIds.slice(pageStart, pageStart + MODEL_PAGE_SIZE);
 				const border = theme.fg("borderMuted", "─".repeat(Math.max(0, width)));
-				const queryCursor = focused ? `${CURSOR_MARKER}${theme.fg("accent", "▌")}` : "";
+				const queryCursor = theme.fg("accent", "▌");
 				const searchLine = searchText
 					? `${theme.fg("muted", t("搜索: "))}${searchText}${queryCursor}`
 					: `${theme.fg("muted", t("搜索: "))}${queryCursor}${theme.fg("dim", t("<直接输入搜索>"))}`;
@@ -255,7 +251,7 @@ export async function pickModelIdFromList(
 						const selected = absoluteIndex === selectedIndex;
 						const currentSuffix = modelId === normalizedCurrentModelId ? theme.fg("dim", t("  ← 当前")) : "";
 						const prefix = selected ? "❯ " : "  ";
-						const rowText = truncateToWidth(`${prefix}${modelId}${currentSuffix}`, width);
+						const rowText = truncate(`${prefix}${modelId}${currentSuffix}`, width);
 						// [喵喵喵]: 与列表菜单用同一种选中表现（背景色），避免两套选择器手感不一致。
 						lines.push(selected ? theme.bg("selectedBg", padLabel(rowText, width)) : rowText);
 					}
@@ -266,7 +262,7 @@ export async function pickModelIdFromList(
 					theme.fg("dim", t("↑↓ 选择 · ←→/PgUp/PgDn 翻页 · 输入搜索 · Backspace 删除 · Enter 确认 · Esc 取消")),
 					border,
 				);
-				return lines.map((line) => truncateToWidth(line, width));
+				return lines.map((line) => truncate(line, width));
 			},
 		};
 	});

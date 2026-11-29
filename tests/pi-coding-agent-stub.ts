@@ -33,8 +33,6 @@ export class ModelRegistry {
 	}
 }
 
-export class BorderedLoader {}
-
 export class SettingsManager {
 	static create(): never {
 		throw new Error("当前测试不应访问 SettingsManager");
