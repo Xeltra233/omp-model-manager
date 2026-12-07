@@ -72,6 +72,30 @@ omp plugin install github:Xeltra233/omp-model-manager
 git clone https://github.com/Xeltra233/omp-model-manager.git ~/.omp/agent/extensions/omp-model-manager
 ```
 
+### Updating
+
+If installed via `omp plugin install`:
+```bash
+omp plugin upgrade
+```
+Upgrade a single plugin:
+```bash
+omp plugin upgrade omp-model-manager
+```
+Preview without applying:
+```bash
+omp plugin upgrade --dry-run
+```
+
+If installed via cloning (Option 2), pull with git:
+```bash
+git -C ~/.omp/agent/extensions/omp-model-manager pull
+```
+
+Restart OMP after upgrading. On startup the plugin converges the request headers and compat of managed models in `models.yml` to the values the current version generates, so no manual config edits are needed.
+
+> After upgrading to a version that includes the Codex client disguise, `openai-responses` + codex-cli profile providers in `~/.omp/agent/models.yml` are rewritten automatically from the old fingerprint (e.g. `codex-tui/0.149.1`) to `codex_cli_rs/0.172.0`, and gain `compat.promptCacheSessionHeader: session-id`.
+
 ### Launch Commands
 
 In OMP interactive mode, use any of the following slash commands:

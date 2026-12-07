@@ -5,6 +5,7 @@
 
 import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { injectClaudeCodeMetadata } from "./claude-code-compat.ts";
+import { injectCodexMetadata } from "./codex-compat.ts";
 import { formatUnknownError } from "./common.ts";
 import { t, type MessageKey } from "./i18n.ts";
 import { normalizeManagedOpenAIResponsesPayload } from "./openai-responses-payload.ts";
@@ -29,6 +30,22 @@ function createRequestStateLoader(): StateLoader {
 	};
 }
 
+/**
+ * 宿主（pi/omp）当前会话 id。
+ *
+ * pi 用这个值填 `compat.promptCacheSessionHeader` 指定的请求头，所以 body 里必须用同一个
+ * 值，才能保证同一次请求的头和 body 指向同一会话。取不到时返回 undefined，调用方回退到
+ * 插件自己生成的 UUID。
+ */
+function readHostSessionId(ctx: ExtensionContext): string | undefined {
+	try {
+		const id = ctx.sessionManager?.getSessionId?.();
+		return typeof id === "string" && id.length > 0 ? id : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 const REQUEST_TRANSFORMS: RequestTransform[] = [
 	{
 		id: "claude-code-metadata",
@@ -44,6 +61,14 @@ const REQUEST_TRANSFORMS: RequestTransform[] = [
 		async run(payload, ctx, loadState) {
 			if (!ctx.model || ctx.model.api !== "openai-responses") return undefined;
 			return normalizeManagedOpenAIResponsesPayload(payload, ctx.model, await loadState());
+		},
+	},
+	{
+		id: "codex-client-metadata",
+		warning: "Codex 客户端 metadata 注入失败，本次请求仅使用请求头",
+		async run(payload, ctx, loadState) {
+			if (!ctx.model || ctx.model.api !== "openai-responses") return undefined;
+			return injectCodexMetadata(payload, ctx.model, await loadState(), readHostSessionId(ctx));
 		},
 	},
 	{

@@ -23,6 +23,7 @@
     "openai-responses-payload.ts",
     "openai-service-tier.ts",
     "claude-code-compat.ts",
+    "codex-compat.ts",
     "builtin-model-catalog.ts",
     "models-config-manager.ts",
     "models-config-sync.ts",

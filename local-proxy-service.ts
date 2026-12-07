@@ -16,8 +16,18 @@ import { DEFAULT_PROVIDER_HTTP_PROXY_URL } from "./types.ts";
 export interface ProviderProxyRoute {
 	upstreamOrigin: string;
 	proxyUrl: string;
+	/** 转发时求值的请求头提供者，可缺省。 */
+	requestHeaderProvider?: ProxyRequestHeaderProvider;
 }
 
+/**
+ * 本地代理在转发时补的请求头。
+ *
+ * models.yml 的静态 headers 由 pi 在启动时一次读入、整进程复用，没法承载「每会话
+ * 唯一、且与 body client_metadata 同源」的 Codex 会话标识。这里在转发前按当前
+ * 会话实时补齐，保证同一次请求的头和 body 身份一致。
+ */
+export type ProxyRequestHeaderProvider = () => Record<string, string>;
 export interface TemporaryLocalProxyRoute {
 	url: string;
 	close(): void;
@@ -130,9 +140,23 @@ function writeProxyError(response: ServerResponse, error: unknown): void {
 	response.end(`[pi-model-manager proxy] ${formatProxyError(error)}`);
 }
 
-function buildForwardRequestHeaders(target: URL, request: IncomingMessage): Record<string, string | string[]> {
+function buildForwardRequestHeaders(
+	target: URL,
+	request: IncomingMessage,
+	extraHeaders?: Record<string, string>,
+): Record<string, string | string[]> {
 	const headers = stripHopByHopHeaders(request.headers);
 	headers.host = getHostHeader(target);
+	if (extraHeaders) {
+		// 同名头以这里为准：既要覆盖 pi 侧可能残留的旧值，也要避免大小写不同的重复键。
+		for (const [name, value] of Object.entries(extraHeaders)) {
+			const lower = name.toLowerCase();
+			for (const existing of Object.keys(headers)) {
+				if (existing.toLowerCase() === lower) delete headers[existing];
+			}
+			headers[lower] = value;
+		}
+	}
 	return headers;
 }
 
@@ -162,9 +186,15 @@ function writeUpstreamRequestError(response: ServerResponse, error: Error): void
 	writeProxyError(response, error);
 }
 
-function forwardPlainHttp(target: URL, proxy: URL, request: IncomingMessage, response: ServerResponse): void {
+function forwardPlainHttp(
+	target: URL,
+	proxy: URL,
+	request: IncomingMessage,
+	response: ServerResponse,
+	extraHeaders?: Record<string, string>,
+): void {
 	ensureSupportedProxyProtocol(proxy);
-	const headers = buildForwardRequestHeaders(target, request);
+	const headers = buildForwardRequestHeaders(target, request, extraHeaders);
 	const agent = new HttpProxyAgent(proxy);
 	const upstreamRequest = http.request({
 		hostname: target.hostname,
@@ -181,9 +211,15 @@ function forwardPlainHttp(target: URL, proxy: URL, request: IncomingMessage, res
 	request.pipe(upstreamRequest);
 }
 
-function forwardHttps(target: URL, proxy: URL, request: IncomingMessage, response: ServerResponse): void {
+function forwardHttps(
+	target: URL,
+	proxy: URL,
+	request: IncomingMessage,
+	response: ServerResponse,
+	extraHeaders?: Record<string, string>,
+): void {
 	ensureSupportedProxyProtocol(proxy);
-	const headers = buildForwardRequestHeaders(target, request);
+	const headers = buildForwardRequestHeaders(target, request, extraHeaders);
 	const agent = new HttpsProxyAgent(proxy);
 	const upstreamRequest = https.request({
 		hostname: target.hostname,
@@ -202,12 +238,13 @@ function forwardHttps(target: URL, proxy: URL, request: IncomingMessage, respons
 function forwardRequest(route: ProviderProxyRoute, request: IncomingMessage, response: ServerResponse, routePath: string): void {
 	const target = new URL(routePath, route.upstreamOrigin);
 	const proxy = new URL(route.proxyUrl);
+	const extraHeaders = route.requestHeaderProvider?.();
 	if (target.protocol === "http:") {
-		forwardPlainHttp(target, proxy, request, response);
+		forwardPlainHttp(target, proxy, request, response, extraHeaders);
 		return;
 	}
 	if (target.protocol === "https:") {
-		forwardHttps(target, proxy, request, response);
+		forwardHttps(target, proxy, request, response, extraHeaders);
 		return;
 	}
 	throw new Error(t("不支持的上游协议：{protocol}", { protocol: target.protocol }));
@@ -285,13 +322,19 @@ async function ensureServerForRoute(): Promise<number> {
 	return port;
 }
 
-export async function getLocalProxyBaseUrl(routeId: string, upstreamRuntimeBaseUrl: string, proxyUrl: string): Promise<string> {
+export async function getLocalProxyBaseUrl(
+	routeId: string,
+	upstreamRuntimeBaseUrl: string,
+	proxyUrl: string,
+	requestHeaderProvider?: ProxyRequestHeaderProvider,
+): Promise<string> {
 	const upstream = new URL(upstreamRuntimeBaseUrl);
 	const proxy = parseHttpProxyUrl(proxyUrl);
 	const port = await ensureServerForRoute();
 	ROUTES.set(routeId, {
 		upstreamOrigin: upstream.origin,
 		proxyUrl: proxy.toString(),
+		requestHeaderProvider,
 	});
 	const basePath = trimTrailingSlashes(upstream.pathname || "");
 	return `http://127.0.0.1:${port}/${encodeURIComponent(routeId)}${basePath}${upstream.search}`;

@@ -9,6 +9,14 @@
 export type ApiKind = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
 export type ModelInputKind = "text" | "image";
 export const ALL_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * codex-cli profile 让 pi 自己填会话标识用的请求头名。
+ *
+ * 选 `session-id`：pi 在每次请求把它设成当前会话 UUID，而同一个 UUID 也直接进了 body 的
+ * `prompt_cache_key` 与 `client_metadata.session_id`，头与 body 天然同源。
+ */
+export const CODEX_SESSION_HEADER_NAME = "session-id";
+
 export type ThinkingLevel = (typeof ALL_THINKING_LEVELS)[number];
 export type ThinkingLevelMap = Partial<Record<ThinkingLevel, string | null>>;
 export type ReasoningMode = "enabled" | "disabled";

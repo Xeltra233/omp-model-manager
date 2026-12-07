@@ -17,7 +17,13 @@ export const CLAUDE_CODE_CLIENT_HEADERS: Record<string, string> = {
 };
 
 export const CODEX_CLI_CLIENT_HEADERS: Record<string, string> = {
-	"originator": "codex-tui",
-	"user-agent": "codex-tui/0.149.1 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.149.1)",
+	// [喵喵喵]: 取证自 codex 0.172.0 真实客户端（本地抓包 + 上游源码）。
+	// 会话级标识（session-id/thread-id/x-client-request-id/x-codex-window-id/
+	// x-codex-installation-id/x-codex-turn-metadata）由 ../codex-compat.ts 在运行期生成，
+	// 这里只保留进程级不变量，避免把一次性 UUID 当作静态请求头写死。
+	"originator": "codex_cli_rs",
+	"user-agent": "codex_cli_rs/0.172.0 (Windows 10.0.19045; x86_64) WindowsTerminal",
 	"x-codex-beta-features": "remote_compaction_v2",
+	"x-codex-exclude": "tools,usage.attribution",
+	"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 };

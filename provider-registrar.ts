@@ -21,10 +21,22 @@ import {
 	restoreProviderLocalProxyRoutes,
 	snapshotProviderLocalProxyRoutes,
 	type ProviderProxyRoute,
+	type ProxyRequestHeaderProvider,
 } from "./local-proxy-service.ts";
-import { getClientHeadersForProfile, mergeModelRequestHeaders } from "./presets/client-headers.ts";
+import { getCodexRequestHeaders, stripCodexDynamicHeaders } from "./codex-compat.ts";
+import { getClientHeadersForProfile, mergeModelRequestHeaders, resolveClientHeaderProfile } from "./presets/client-headers.ts";
 import { resolveRuntimeBaseUrl } from "./runtime-base-url.ts";
-import type { ApiKind, BuiltInClientHeaderProfileId, StateDocument, StoredClientHeaderCapture, StoredModel, StoredProvider, StoredRequestHeaderProfile } from "./types.ts";
+import { CODEX_SESSION_HEADER_NAME } from "./types.ts";
+import type {
+	ApiKind,
+	BuiltInClientHeaderProfileId,
+	CompatSettings,
+	StateDocument,
+	StoredClientHeaderCapture,
+	StoredModel,
+	StoredProvider,
+	StoredRequestHeaderProfile,
+} from "./types.ts";
 
 // pi 的 ProviderConfig 类型从 d.ts 拿；这里用结构兼容 + as any 避免拉太多内部类型。
 // 关键字段：name / baseUrl / apiKey / api / authHeader / models
@@ -80,13 +92,14 @@ async function buildRuntimeProviderConfig(
 	}
 
 	const proxyUrl = getProviderHttpProxyUrl(provider);
-	const runtimeBaseUrl = await getLocalProxyBaseUrl(providerId, upstreamRuntimeBaseUrl, proxyUrl);
+	const headerProvider = buildCodexHeaderProvider(provider);
+	const runtimeBaseUrl = await getLocalProxyBaseUrl(providerId, upstreamRuntimeBaseUrl, proxyUrl, headerProvider);
 	const modelRuntimeBaseUrls = new Map<string, string>();
 	for (const model of provider.models) {
 		const upstreamModelBaseUrl = resolveModelRuntimeBaseUrl(provider, model);
 		if (!upstreamModelBaseUrl) continue;
 		const routeId = `${providerId}/model/${model.id}`;
-		modelRuntimeBaseUrls.set(model.id, await getLocalProxyBaseUrl(routeId, upstreamModelBaseUrl, proxyUrl));
+		modelRuntimeBaseUrls.set(model.id, await getLocalProxyBaseUrl(routeId, upstreamModelBaseUrl, proxyUrl, headerProvider));
 	}
 	return buildProviderConfigWithBaseUrl(
 		provider,
@@ -95,6 +108,19 @@ async function buildRuntimeProviderConfig(
 		clientHeaderCaptures,
 		modelRuntimeBaseUrls,
 	);
+}
+
+/**
+ * 为需要 Codex 会话标识的接入点准备动态请求头提供者。
+ *
+ * 只有 openai-responses + codex-cli profile 才需要：其余接入点的会话头要么由 pi 自己
+ * 处理，要么没有这类头。返回 undefined 表示该接入点不需要本地代理补头。
+ */
+function buildCodexHeaderProvider(provider: StoredProvider): ProxyRequestHeaderProvider | undefined {
+	if (!provider.managed) return undefined;
+	if (provider.api !== "openai-responses") return undefined;
+	if (resolveClientHeaderProfile(provider.clientHeaderProfile, provider.api) !== "codex-cli") return undefined;
+	return () => getCodexRequestHeaders();
 }
 
 function asManagedApi(value: string | undefined, fallback: ApiKind): ApiKind {
@@ -128,7 +154,33 @@ export function buildModelRequestHeaders(
 		effectiveCompat,
 		model.contextWindow,
 	);
-	return mergeModelRequestHeaders(model.headers, profileHeaders);
+	const merged = mergeModelRequestHeaders(model.headers, profileHeaders);
+	if (effectiveApi !== "openai-responses") return merged;
+	if (resolveClientHeaderProfile(provider.clientHeaderProfile, effectiveApi) !== "codex-cli") return merged;
+	// 会话级 Codex 标识（session-id / thread-id / window-id / installation-id）随进程
+	// 或会话变化，且必须与 body 的 client_metadata 同源。models.yml 里的静态 headers
+	// 会被 pi 在启动时读入并全程复用，写进去就冻结成常量、与 body 不一致，所以这些键
+	// 一律不落 yaml，改由本地代理在转发时按当前会话标识注入。
+	return stripCodexDynamicHeaders(merged);
+}
+
+/**
+ * 模型级 compat 的最终形态，registerProvider 与 models.yml 写回共用。
+ *
+ * codex profile 额外挂上 `promptCacheSessionHeader`：会话标识头交给 pi 每次请求填当前
+ * 会话 UUID，避免把一次性 UUID 冻结进静态配置。
+ */
+export function buildModelCompatConfig(
+	provider: StoredProvider,
+	model: StoredModel,
+): CompatSettings | undefined {
+	const merged = mergeCompatSettings(provider.compat, model.compat);
+	const effectiveApi = asManagedApi(model.api, provider.api);
+	if (effectiveApi === "openai-responses"
+		&& resolveClientHeaderProfile(provider.clientHeaderProfile, effectiveApi) === "codex-cli") {
+		return { ...(merged ?? {}), promptCacheSessionHeader: CODEX_SESSION_HEADER_NAME };
+	}
+	return merged;
 }
 
 function buildModelConfig(
@@ -158,7 +210,7 @@ function buildModelConfig(
 		contextWindow: model.contextWindow,
 		maxTokens: model.maxTokens,
 		headers: buildModelRequestHeaders(provider, model, requestHeaderProfiles, clientHeaderCaptures),
-		compat: mergeCompatSettings(provider.compat, model.compat) as ProviderModelConfig["compat"],
+		compat: buildModelCompatConfig(provider, model) as ProviderModelConfig["compat"],
 	};
 }
 

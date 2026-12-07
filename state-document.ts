@@ -9,7 +9,7 @@
 //   - builtInProviderIds 由调用方传入，校验“接入 ID 不与 pi 内置 id 冲突”
 //     （由调用方从 catalog 边界传入，避免本纯函数模块依赖 Pi 运行时 API）
 
-import { cloneJson, cloneStringRecord, hasStringRecordEntries, trimOrFallback } from "./common.ts";
+import { cloneJson, cloneStringRecord, hasStringRecordEntries, stringifyJson, trimOrFallback } from "./common.ts";
 import {
 	buildAnthropicThinkingConfig,
 	resolveAnthropicThinkingProtocol,
@@ -619,6 +619,78 @@ export function normalizeAnthropicThinkingInDocument(
 		}
 	}
 	return next;
+}
+
+// [喵喵喵]: models.yml 是 pi 的权威模型来源，其中固定的 model.headers 会整体覆盖
+// registerProvider 注册的请求头（实测：扩展注册 x-from-ext，yaml 条目存在时该头不出现在
+// 真实请求里）。所以 profile 请求头一旦升级（例如 codex UA 版本更新），必须回写到
+// models.yml，否则线上一直发的是 yaml 里冻结的旧值。
+export interface ClientHeaderConvergenceTarget {
+	providerId: string;
+	modelIds: string[];
+}
+
+/**
+ * 找出持久化配置与运行时生成结果不一致的模型。
+ *
+ * 两处都要比：models.yml 里冻结的 `headers`，以及 codex profile 需要的
+ * `compat.promptCacheSessionHeader`。只比 headers 会漏掉 compat 升级，
+ * 结果是会话标识头一直缺失。
+ */
+export function findProvidersNeedingClientHeaderConvergence(
+	document: StateDocument,
+	source: { providers?: Record<string, { models?: ReadonlyArray<{ id?: unknown; headers?: unknown; compat?: unknown }> } | undefined> },
+	expectedFor: (
+		provider: StoredProvider,
+		model: StoredModel,
+	) => { headers?: Record<string, string>; compat?: Record<string, unknown> } | undefined,
+): ClientHeaderConvergenceTarget[] {
+	const targets: ClientHeaderConvergenceTarget[] = [];
+	for (const [providerId, provider] of Object.entries(document.providers)) {
+		if (!provider.managed) continue;
+		const sourceModels = new Map(
+			(source.providers?.[providerId]?.models ?? [])
+				.filter((model): model is { id: string; headers?: unknown; compat?: unknown } => typeof model.id === "string")
+				.map((model) => [model.id, model]),
+		);
+		const modelIds = provider.models
+			.filter((model) => {
+				const expected = expectedFor(provider, model);
+				if (!expected) return false;
+				const source = sourceModels.get(model.id);
+				return (
+					!recordsEqual(expected.headers, readStringRecord(source?.headers))
+					|| !recordsEqual(expected.compat, readStringRecord(source?.compat))
+				);
+			})
+			.map((model) => model.id);
+		if (modelIds.length > 0) targets.push({ providerId, modelIds });
+	}
+	return targets;
+}
+
+/** 读成普通记录；不丢非字符串值，否则嵌套 compat（如 openRouterRouting）会被误判为差异。 */
+function readStringRecord(value: unknown): Record<string, unknown> | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const record = value as Record<string, unknown>;
+	return Object.keys(record).length > 0 ? record : undefined;
+}
+
+/** 记录相等（键名大小写不敏感，值按字符串比较；嵌套对象只比一层引用值）。 */
+function recordsEqual(
+	a: Record<string, unknown> | undefined,
+	b: Record<string, unknown> | undefined,
+): boolean {
+	const left = Object.entries(a ?? {});
+	const right = Object.entries(b ?? {});
+	// 一方为空另一方有值时必须算差异：models.yml 缺 headers 就是真的缺，不能当作一致。
+	if (left.length !== right.length) return false;
+	const map = new Map(right.map(([key, value]) => [key.toLowerCase(), value]));
+	return left.every(([key, value]) => {
+		const other = map.get(key.toLowerCase());
+		if (typeof value === "object" && value !== null) return stringifyJson(value) === stringifyJson(other);
+		return String(other ?? "") === String(value);
+	});
 }
 
 export function deleteRequestHeaderProfileFromDocument(document: StateDocument, profileId: string): StateDocument {

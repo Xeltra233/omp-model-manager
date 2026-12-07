@@ -74,6 +74,30 @@ omp plugin install github:Xeltra233/omp-model-manager
 git clone https://github.com/Xeltra233/omp-model-manager.git ~/.omp/agent/extensions/omp-model-manager
 ```
 
+
+### 更新插件
+
+已通过 `omp plugin install` 安装的，直接升级：
+```bash
+omp plugin upgrade
+```
+只升级指定插件：
+```bash
+omp plugin upgrade omp-model-manager
+```
+先看会做什么，不实际执行：
+```bash
+omp plugin upgrade --dry-run
+```
+
+方式二（克隆到扩展目录）安装的，用 git 拉取：
+```bash
+git -C ~/.omp/agent/extensions/omp-model-manager pull
+```
+
+升级后重启 OMP。启动时会自动把 `models.yml` 里 managed 模型的请求头与 compat 收敛到当前版本生成的值，无需手动改配置。
+
+> 升级到包含 Codex 客户端伪装的版本后，`~/.omp/agent/models.yml` 中 `openai-responses` + codex-cli profile 的接入点会自动从旧指纹（如 `codex-tui/0.149.1`）改写为 `codex_cli_rs/0.172.0`，并补上 `compat.promptCacheSessionHeader: session-id`。
 ### 启动命令
 
 在 OMP 对话交互模式下，输入以下任意命令即可打开管理面板：

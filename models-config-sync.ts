@@ -28,7 +28,7 @@ import {
 	type ModelsConfigModelEntry,
 	type ModelsConfigProviderEntry,
 } from "./models-config-manager.ts";
-import { buildModelRequestHeaders } from "./provider-registrar.ts";
+import { buildModelCompatConfig, buildModelRequestHeaders } from "./provider-registrar.ts";
 import { ALL_THINKING_LEVELS } from "./types.ts";
 import type {
 	BuiltInClientHeaderProfileId,
@@ -108,9 +108,22 @@ function buildModelsConfigModelEntry(
 	const headers = buildModelRequestHeaders(provider, model, requestHeaderProfiles, clientHeaderCaptures);
 	if (headers && Object.keys(headers).length > 0) entry.headers = headers;
 	else delete entry.headers;
-	if (model.compat && Object.keys(model.compat).length > 0) entry.compat = copyRecord(model.compat);
+	const compat = buildModelsConfigModelCompat(provider, model);
+	if (compat && Object.keys(compat).length > 0) entry.compat = compat;
 	else delete entry.compat;
 	return entry;
+}
+
+/**
+ * 模型级 compat 写入 models.yml 时的最终形态：与 registerProvider 共用同一份实现，
+ * 避免两条路径对 codex 会话标识的处理出现分歧。
+ */
+export function buildModelsConfigModelCompat(
+	provider: StoredProvider,
+	model: StoredModel,
+): Record<string, unknown> | undefined {
+	const compat = buildModelCompatConfig(provider, model);
+	return compat && Object.keys(compat).length > 0 ? copyRecord(compat) : undefined;
 }
 
 function buildModelsConfigProviderEntry(

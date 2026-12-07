@@ -17,15 +17,18 @@ import { DEFAULT_UI_LANGUAGE, joinLocalizedList, setUiLanguage, t } from "./i18n
 import { readUiLanguage } from "./ui-language-settings.ts";
 import { persistManagedConfiguration, recoverPendingConfigurationTransaction } from "./configuration-persistence.ts";
 import { resetClaudeCodeMetadataSession } from "./claude-code-compat.ts";
+import { resetCodexMetadataSession } from "./codex-compat.ts";
 import { readModelsConfigSnapshot } from "./models-config-manager.ts";
+import { buildModelsConfigModelCompat } from "./models-config-sync.ts";
 import {
 	findAnthropicThinkingNormalizationTargets,
 	findProvidersNeedingBaseUrlNormalization,
+	findProvidersNeedingClientHeaderConvergence,
 	normalizeAnthropicThinkingInDocument,
 	normalizeProviderBaseUrlsInDocument,
 } from "./state-document.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
-import { registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
+import { buildModelRequestHeaders, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
 import { createRequestPipeline } from "./request-pipeline.ts";
 import { createEmptyState, readState } from "./state-store.ts";
 import { runDashboard } from "./tui/dashboard.ts";
@@ -69,6 +72,7 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 	const requestPipeline = createRequestPipeline();
 	pi.on("session_start", async (event, ctx) => {
 		resetClaudeCodeMetadataSession();
+		resetCodexMetadataSession();
 		const transportErrors: string[] = [];
 		let migratedBaseUrlProviderIds: string[] = [];
 		let alignedThinkingModelIds: string[] = [];
@@ -105,6 +109,30 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 				}));
 				alignedThinkingModelIds = thinkingTargets.flatMap((target) =>
 					target.modelIds.map((modelId) => `${target.providerId}/${modelId}`));
+			}
+			// [喵喵喵]: models.yml 里冻结的 model.headers 会整体覆盖 registerProvider 注册的
+			// 请求头，compat 同理。profile 头或 codex 会话标识方案升级后必须回写，否则线上
+			// 一直发 yaml 里的旧客户端指纹。
+			const headerTargets = findProvidersNeedingClientHeaderConvergence(
+				currentState,
+				(await readModelsConfigSnapshot()).document,
+				(provider, model) => ({
+					headers: buildModelRequestHeaders(
+						provider,
+						model,
+						currentState.requestHeaderProfiles,
+						currentState.clientHeaderCaptures,
+					),
+					compat: buildModelsConfigModelCompat(provider, model),
+				}),
+			);
+			if (headerTargets.length > 0) {
+				const providerIds = headerTargets.map((target) => target.providerId);
+				await persistManagedConfiguration(ctx, (latest) => ({
+					document: latest,
+					changedProviderIds: providerIds,
+					removedProviderIds: [],
+				}));
 			}
 		} catch (error) {
 			configurationBlocked = true;
