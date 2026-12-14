@@ -168,11 +168,15 @@ test("注入时用宿主会话 id 覆盖插件 UUID，保证头与 body 同源",
 	const hostSessionId = "01a24f44-7c76-7052-b3eb-93f694e96b05";
 	const injected = injectCodexMetadata({ model: "gpt-6-astra", input: [] }, MODEL, stateWithProfile("codex-cli"), hostSessionId)!;
 	const meta = injected.client_metadata as Record<string, string>;
+	const headers = getCodexRequestHeaders(hostSessionId);
 
 	assert.equal(meta.session_id, hostSessionId);
 	assert.equal(meta.thread_id, hostSessionId);
 	assert.equal(meta["x-codex-window-id"], `${hostSessionId}:0`);
 	assert.equal(injected.prompt_cache_key, hostSessionId, "prompt_cache_key 与 session id 同源");
+	assert.equal(meta.session_id, headers["session-id"], "请求头与 body session id 同源");
+	assert.equal(meta.thread_id, headers["thread-id"], "请求头与 body thread id 同源");
+	assert.equal(meta["x-codex-window-id"], headers["x-codex-window-id"], "请求头与 body window id 同源");
 	assert.equal(
 		getCodexRequestHeaders()["session-id"],
 		getCodexSessionIdentity().sessionId,

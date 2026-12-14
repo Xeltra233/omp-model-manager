@@ -83,6 +83,16 @@ function identityFor(identity: CodexSessionIdentity) {
 	};
 }
 
+function identityForHostSession(identity: CodexSessionIdentity, hostSessionId?: string): CodexSessionIdentity {
+	if (!hostSessionId) return identity;
+	return {
+		...identity,
+		sessionId: hostSessionId,
+		threadId: hostSessionId,
+		windowId: `${hostSessionId}:${identity.windowNumber}`,
+	};
+}
+
 function isPayloadRecord(payload: unknown): payload is PayloadRecord {
 	return isObjectRecord(payload);
 }
@@ -187,9 +197,7 @@ export function injectCodexMetadata(
 	// （compat.promptCacheSessionHeader），头与 body 必须同源，否则同一次请求里出现
 	// 两套身份，正是中间层判定「非官方客户端」的信号。
 	const base = currentIdentity;
-	const identity: CodexSessionIdentity = hostSessionId
-		? { ...base, sessionId: hostSessionId, threadId: hostSessionId, windowId: `${hostSessionId}:0` }
-		: base;
+	const identity = identityForHostSession(base, hostSessionId);
 	const { turnId, rootTurnId } = nextCodexTurnIdentity(base);
 	const turnMetadata = buildCodexTurnMetadata({ identity, turnId, rootTurnId, modelId: model.id });
 
@@ -215,8 +223,8 @@ export function injectCodexMetadata(
  * 每请求的 Codex 请求头。真实 codex 的会话标识随进程固定，
  * turn 级标识（x-codex-turn-metadata）每轮变化，因此由 body 注入同步产出。
  */
-export function getCodexRequestHeaders(): Record<string, string> {
-	const identity = currentIdentity;
+export function getCodexRequestHeaders(hostSessionId?: string): Record<string, string> {
+	const identity = identityForHostSession(currentIdentity, hostSessionId);
 	const { installationId, sessionId, threadId, windowId } = identityFor(identity);
 	return {
 		"session-id": sessionId,

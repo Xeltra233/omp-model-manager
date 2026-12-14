@@ -120,7 +120,7 @@ function buildCodexHeaderProvider(provider: StoredProvider): ProxyRequestHeaderP
 	if (!provider.managed) return undefined;
 	if (provider.api !== "openai-responses") return undefined;
 	if (resolveClientHeaderProfile(provider.clientHeaderProfile, provider.api) !== "codex-cli") return undefined;
-	return () => getCodexRequestHeaders();
+	return getCodexRequestHeaders;
 }
 
 function asManagedApi(value: string | undefined, fallback: ApiKind): ApiKind {

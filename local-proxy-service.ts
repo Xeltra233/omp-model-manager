@@ -27,7 +27,7 @@ export interface ProviderProxyRoute {
  * 唯一、且与 body client_metadata 同源」的 Codex 会话标识。这里在转发前按当前
  * 会话实时补齐，保证同一次请求的头和 body 身份一致。
  */
-export type ProxyRequestHeaderProvider = () => Record<string, string>;
+export type ProxyRequestHeaderProvider = (hostSessionId?: string) => Record<string, string>;
 export interface TemporaryLocalProxyRoute {
 	url: string;
 	close(): void;
@@ -238,7 +238,11 @@ function forwardHttps(
 function forwardRequest(route: ProviderProxyRoute, request: IncomingMessage, response: ServerResponse, routePath: string): void {
 	const target = new URL(routePath, route.upstreamOrigin);
 	const proxy = new URL(route.proxyUrl);
-	const extraHeaders = route.requestHeaderProvider?.();
+	const sessionIdHeader = request.headers["session-id"];
+	const hostSessionId = typeof sessionIdHeader === "string" && sessionIdHeader.length > 0
+		? sessionIdHeader
+		: undefined;
+	const extraHeaders = route.requestHeaderProvider?.(hostSessionId);
 	if (target.protocol === "http:") {
 		forwardPlainHttp(target, proxy, request, response, extraHeaders);
 		return;
