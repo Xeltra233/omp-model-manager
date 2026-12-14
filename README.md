@@ -136,6 +136,7 @@ git -C ~/.omp/agent/extensions/omp-model-manager pull
 
 ### 4. 请求头 Profile 与客户端身份模拟
 - 内置针对中转或特定网关所需的客户端请求头模板（如 Codex CLI、Claude Code 等）。
+- OpenAI Responses 手选 Codex 或自动推荐为 Codex 时，接入编辑器会标注「自动补全 Codex 指纹（请求头与请求体）」。Chat Completions 只应用请求头模板，不补充 Codex 请求体元数据。
 - 支持用户自定义持久化请求头 Profile，并在接入点间灵活复用。
 
 ### 5. 接入点本地代理转发

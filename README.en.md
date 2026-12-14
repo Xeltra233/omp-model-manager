@@ -134,6 +134,7 @@ In OMP interactive mode, use any of the following slash commands:
 
 ### 4. Request Header Profiles
 - Pre-configured headers for tools like Codex CLI and Claude Code.
+- For OpenAI Responses, selecting Codex directly or via Recommended shows “Codex fingerprint: auto (headers + body)” in the provider editor. Chat Completions applies only the header template, without Codex body metadata.
 - Create, manage, and assign reusable custom header profiles across multiple providers.
 
 ### 5. Per-Provider Proxy Routing
