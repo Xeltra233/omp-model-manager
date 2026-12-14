@@ -133,6 +133,20 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 					changedProviderIds: providerIds,
 					removedProviderIds: [],
 				}));
+				// 启动时的 header 收敛发生在初次注册之后；写回 models.yml 后必须重新注册，
+				// 否则当前会话仍沿用旧请求头，直到用户手动重新保存/新增接入。
+				const refreshedState = await readState();
+				const warnings = await registerAllFromState(pi, refreshedState);
+				for (const warning of warnings) {
+					transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
+				}
+				// 当前会话已选中的模型对象在 startup 阶段被缓存；仅更新 registry 不会替换它，
+				// 需要把同一模型重新选一次，才能让当前会话立刻使用新的 Codex 请求头。
+				const activeModel = ctx.model;
+				if (activeModel && providerIds.includes(activeModel.provider)) {
+					const replacement = ctx.modelRegistry.find(activeModel.provider, activeModel.id);
+					if (replacement && replacement !== activeModel) await pi.setModel(replacement);
+				}
 			}
 		} catch (error) {
 			configurationBlocked = true;

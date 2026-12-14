@@ -92,7 +92,7 @@ If installed via cloning (Option 2), pull with git:
 git -C ~/.omp/agent/extensions/omp-model-manager pull
 ```
 
-Restart OMP after upgrading. On startup the plugin converges the request headers and compat of managed models in `models.yml` to the values the current version generates, so no manual config edits are needed.
+Restart OMP after upgrading. On startup the plugin converges the request headers and compat of managed models in `models.yml` to the values the current version generates and refreshes the active model in the current session, so no manual config edits or provider re-saves are needed.
 
 > After upgrading to a version that includes the Codex client disguise, `openai-responses` + codex-cli profile providers in `~/.omp/agent/models.yml` are rewritten automatically from the old fingerprint (e.g. `codex-tui/0.149.1`) to `codex_cli_rs/0.177.4`, and gain `compat.promptCacheSessionHeader: session-id`.
 
