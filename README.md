@@ -97,7 +97,7 @@ git -C ~/.omp/agent/extensions/omp-model-manager pull
 
 升级后重启 OMP。启动时会自动把 `models.yml` 里 managed 模型的请求头与 compat 收敛到当前版本生成的值，无需手动改配置。
 
-> 升级到包含 Codex 客户端伪装的版本后，`~/.omp/agent/models.yml` 中 `openai-responses` + codex-cli profile 的接入点会自动从旧指纹（如 `codex-tui/0.149.1`）改写为 `codex_cli_rs/0.172.0`，并补上 `compat.promptCacheSessionHeader: session-id`。
+> 升级到包含 Codex 客户端伪装的版本后，`~/.omp/agent/models.yml` 中 `openai-responses` + codex-cli profile 的接入点会自动从旧指纹（如 `codex-tui/0.149.1`）改写为 `codex_cli_rs/0.177.4`，并补上 `compat.promptCacheSessionHeader: session-id`。
 ### 启动命令
 
 在 OMP 对话交互模式下，输入以下任意命令即可打开管理面板：

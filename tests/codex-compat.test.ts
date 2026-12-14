@@ -3,7 +3,7 @@
 // Codex 客户端伪装回归：
 // - 会话级标识（session/thread/window/installation）在一次会话内稳定；
 // - 每轮 turn_id 变化，root_turn_id 与首轮一致；
-// - body client_metadata 键集合对齐 codex 0.172.0 真实抓包；
+// - body client_metadata 键集合对齐 codex 0.177.4 responses_metadata.rs；
 // - 只在 openai-responses + codex-cli profile 下生效。
 
 import assert from "node:assert/strict";
@@ -55,8 +55,8 @@ test("Codex 会话标识在一次会话内保持稳定", () => {
 	assert.equal(first["thread-id"], first["x-client-request-id"]);
 	assert.equal(first["x-codex-window-id"], `${first["session-id"]}:0`);
 	// UUID 形态
-	assert.match(first["session-id"]!, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-	assert.match(first["x-codex-installation-id"]!, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+	assert.match(first["session-id"]!, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+	assert.match(first["x-codex-installation-id"]!, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
 test("resetCodexMetadataSession 换代全部标识", () => {
@@ -90,7 +90,7 @@ test("injectCodexMetadata 注入真实 codex 的 body 形态", () => {
 	assert.equal(injected!.stream, true);
 
 	const metadata = injected!.client_metadata as Record<string, string>;
-	// 键集合与 codex 0.172.0 抓包一致
+	// 键集合与 codex 0.177.4 responses_metadata.rs 的 client_metadata() 一致
 	assert.deepEqual(
 		Object.keys(metadata).sort(),
 		["root_turn_id", "session_id", "thread_id", "turn_id", "x-codex-installation-id", "x-codex-turn-metadata", "x-codex-window-id"],
@@ -103,6 +103,11 @@ test("injectCodexMetadata 注入真实 codex 的 body 形态", () => {
 	assert.equal(turnMetadata.window_number, 0);
 	assert.equal(turnMetadata.thread_source, "user");
 	assert.equal(turnMetadata.analytics_enabled, true);
+	assert.equal(turnMetadata.turn_trigger, "user");
+	assert.equal(turnMetadata.workspaces, undefined, "空 workspaces 必须整键省略");
+	assert.equal(turnMetadata.history_initialization, "new");
+	assert.equal(turnMetadata.sandbox_mode, "danger-full-access");
+	assert.equal(turnMetadata.reasoning_effort, undefined, "payload 没带 reasoning 时不得凭空补字段");
 	assert.equal(turnMetadata.model, "gpt-6-astra");
 	assert.equal(turnMetadata.session_id, metadata.session_id);
 	assert.equal(turnMetadata.turn_id, metadata.turn_id);
@@ -145,7 +150,7 @@ test("连续两轮请求的 turn_id 不同但会话标识相同", () => {
 test("stripCodexDynamicHeaders 剔除会话级标识，保留进程级不变量", () => {
 	const stripped = stripCodexDynamicHeaders({
 		originator: "codex_cli_rs",
-		"user-agent": "codex_cli_rs/0.172.0 (Windows 10.0.19045; x86_64) WindowsTerminal",
+		"user-agent": "codex_cli_rs/0.177.4 (Windows 10.0.19045; x86_64) WindowsTerminal",
 		"session-id": "frozen-in-yaml",
 		"thread-id": "frozen-in-yaml",
 		"x-client-request-id": "frozen-in-yaml",
@@ -182,6 +187,48 @@ test("注入时用宿主会话 id 覆盖插件 UUID，保证头与 body 同源",
 		getCodexSessionIdentity().sessionId,
 		"未传宿主 id 时仍用插件自身会话",
 	);
+});
+
+test("x-codex-turn-metadata 请求头复用 body 的同一次 turn blob", () => {
+	resetCodexMetadataSession();
+	const state = stateWithProfile("codex-cli");
+	const hostSessionId = "01a24f44-7c76-7052-b3eb-93f694e96b05";
+	const injected = injectCodexMetadata(
+		{ model: "gpt-6-astra", input: [], reasoning: { effort: "high" } },
+		MODEL,
+		state,
+		hostSessionId,
+	)!;
+	const meta = injected.client_metadata as Record<string, string>;
+	const headers = getCodexRequestHeaders(hostSessionId);
+
+	assert.equal(
+		headers["x-codex-turn-metadata"],
+		meta["x-codex-turn-metadata"],
+		"请求头必须逐字节复用 body 的 turn metadata，否则一次请求里出现两轮身份",
+	);
+	const turnMetadata = JSON.parse(meta["x-codex-turn-metadata"]!);
+	assert.equal(turnMetadata.turn_id, meta.turn_id);
+	assert.equal(turnMetadata.reasoning_effort, "high", "reasoning effort 来自 payload，而不是凭空补的");
+});
+
+test("没有 body 侧 turn blob 时请求头不凭空生成 x-codex-turn-metadata", () => {
+	resetCodexMetadataSession();
+	const headers = getCodexRequestHeaders();
+	assert.equal(headers["x-codex-turn-metadata"], undefined);
+	assert.equal(headers["session-id"], headers["thread-id"], "会话标识本身仍需齐备");
+});
+
+test("会话级标识是 UUIDv7，turn/window 也是", () => {
+	resetCodexMetadataSession();
+	const injected = injectCodexMetadata({ model: "gpt-6-astra", input: [] }, MODEL, stateWithProfile("codex-cli"))!;
+	const meta = injected.client_metadata as Record<string, string>;
+	const turnMetadata = JSON.parse(meta["x-codex-turn-metadata"]!);
+	const v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+	assert.match(meta.session_id, v7);
+	assert.match(meta.turn_id, v7);
+	assert.match(turnMetadata.context_window_id, v7);
+	assert.match(meta["x-codex-installation-id"], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
 test("codex 固定形态字段齐备", () => {

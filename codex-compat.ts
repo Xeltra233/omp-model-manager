@@ -3,17 +3,25 @@
 // Codex 客户端兼容增强：让选择 Codex 请求头 profile 的 OpenAI Responses 接入
 // 具备真实 codex CLI 的会话级标识与 body metadata 信号。
 //
-// 取证来源（codex 0.172.0 真实客户端，本地抓包 + 上游源码）：
-//   - 请求头：session-id / thread-id / x-client-request-id / x-codex-window-id /
-//     x-codex-turn-metadata，见 codex-rs/codex-api/src/requests/headers.rs
-//     与 codex-rs/core/src/responses_metadata.rs。
+// 取证来源（codex 0.177.4 上游源码 codex-rs）：
+//   - originator / user-agent 见 codex-rs/login/src/auth/default_client.rs：
+//     `{originator}/{version} ({os_type} {os_version}; {arch}) {terminal}`。
+//   - session-id / thread-id 见 codex-api/src/requests/headers.rs；x-client-request-id
+//     见 codex-api/src/endpoint/responses.rs。
+//   - x-codex-window-id 与 x-codex-turn-metadata 是 responses_metadata.rs
+//     compatibility_headers 的投影，body 与请求头发同一份 blob。
+//   - x-codex-beta-features / x-codex-exclude / x-codex-exclude-stream-fields
+//     见 core/src/client.rs。
 //   - body client_metadata 键：x-codex-installation-id / session_id / thread_id /
 //     turn_id / root_turn_id / x-codex-window-id / x-codex-turn-metadata。
-//   - UUIDv7 形态：真实客户端用时间有序 UUID，同一会话内 session/thread 同值。
+//   - turn metadata 的 flatten extra 键：model / reasoning_effort。
+//   - UUID 形态：thread / session / turn / context_window 是 UUIDv7
+//     （protocol/src/thread_id.rs、core/src/session/mod.rs）；
+//     installation_id 是持久化的 UUIDv4（runtime-agent-instance/src/installation_id.rs）。
 //
 // 设计：会话级标识在进程内惰性生成一次；每轮 turn 单独生成 turn_id。
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isObjectRecord } from "./common.ts";
 import { resolveClientHeaderProfile } from "./presets/client-headers.ts";
 import type { StateDocument } from "./types.ts";
@@ -31,6 +39,26 @@ const INSTALLATION_ID_KEY = "x-codex-installation-id";
 const WINDOW_ID_KEY = "x-codex-window-id";
 
 /**
+ * 本进程最近一次注入的 turn metadata，按会话索引。
+ *
+ * 真实客户端把同一份 blob 同时放进 body 的 client_metadata 和 x-codex-turn-metadata
+ * 请求头。插件的 body 变换先于本地代理转发执行，这里缓存一份供请求头取用，
+ * 两边必须字面一致——另生成一份就等于一次请求里出现两套轮次身份。
+ */
+const pendingTurnMetadata = new Map<string, string>();
+const PENDING_TURN_METADATA_LIMIT = 32;
+
+function rememberTurnMetadata(sessionId: string, json: string): void {
+	pendingTurnMetadata.delete(sessionId);
+	pendingTurnMetadata.set(sessionId, json);
+	while (pendingTurnMetadata.size > PENDING_TURN_METADATA_LIMIT) {
+		const oldest = pendingTurnMetadata.keys().next();
+		if (oldest.done) break;
+		pendingTurnMetadata.delete(oldest.value);
+	}
+}
+
+/**
  * 会话级 Codex 标识集合。真实 codex 一次进程会话内固定不变，
  * 因此这里也只在 session_start / 首次请求时生成。
  */
@@ -45,20 +73,34 @@ export interface CodexSessionIdentity {
 	turnCounter: number;
 }
 
-function randomUuid(): string {
-	return randomUUID();
+/**
+ * RFC 9562 UUIDv7：真实 codex 的 thread / session / turn / window 标识都是时间有序 UUID。
+ * 版本号必须落在 7，否则同一条链路上出现的 v4 一眼就不是官方客户端产物。
+ */
+function randomUuidV7(): string {
+	const bytes = randomBytes(16);
+	let timestamp = BigInt(Date.now());
+	for (let index = 5; index >= 0; index -= 1) {
+		bytes[index] = Number(timestamp & 0xffn);
+		timestamp >>= 8n;
+	}
+	bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+	bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+	const hex = bytes.toString("hex");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export function createCodexSessionIdentity(): CodexSessionIdentity {
-	const sessionId = randomUuid();
+	const sessionId = randomUuidV7();
 	const windowNumber = 0;
 	return {
-		installationId: randomUuid(),
+		// installation_id 是装机时落盘的 UUIDv4，不随会话刷新。
+		installationId: randomUUID(),
 		sessionId,
 		threadId: sessionId,
 		windowId: `${sessionId}:${windowNumber}`,
 		windowNumber,
-		contextWindowId: randomUuid(),
+		contextWindowId: randomUuidV7(),
 		turnCounter: 0,
 	};
 }
@@ -67,6 +109,7 @@ let currentIdentity: CodexSessionIdentity = createCodexSessionIdentity();
 
 export function resetCodexMetadataSession(): void {
 	currentIdentity = createCodexSessionIdentity();
+	pendingTurnMetadata.clear();
 }
 
 export function getCodexSessionIdentity(): CodexSessionIdentity {
@@ -103,22 +146,28 @@ function isPayloadRecord(payload: unknown): payload is PayloadRecord {
  */
 export function nextCodexTurnIdentity(identity: CodexSessionIdentity = currentIdentity): { turnId: string; rootTurnId: string } {
 	identity.turnCounter += 1;
-	const turnId = randomUuid();
+	const turnId = randomUuidV7();
 	return { turnId, rootTurnId: turnId };
 }
 
 /** turn metadata JSON blob，对齐 codex responses_metadata.rs 的字段集合。 */
+/**
+ * turn metadata JSON blob，字段与顺序对齐 codex responses_metadata.rs 的
+ * CodexTurnMetadataPayload：结构体字段在前，flatten 的 extra（model /
+ * reasoning_effort）在后，空的可选键整键省略。
+ */
 export function buildCodexTurnMetadata(options: {
 	identity: CodexSessionIdentity;
 	turnId: string;
 	rootTurnId: string;
 	modelId: string;
+	reasoningEffort?: string;
 	turnStartedAtUnixMs?: number;
 	analyticsEnabled?: boolean;
 	turnTrigger?: string;
 }): Record<string, unknown> {
 	const { identity, turnId, rootTurnId, modelId } = options;
-	return {
+	const metadata: Record<string, unknown> = {
 		installation_id: identity.installationId,
 		session_id: identity.sessionId,
 		thread_id: identity.threadId,
@@ -131,17 +180,28 @@ export function buildCodexTurnMetadata(options: {
 		history_initialization: "new",
 		root_turn_id: rootTurnId,
 		thread_source: "user",
-		turn_trigger: options.turnTrigger ?? "user_input",
+		// 交互式 TUI 的普通用户轮次上报 "user"；"user_input" 只存在于更早的版本。
+		turn_trigger: options.turnTrigger ?? "user",
 		sandbox: "none",
 		sandbox_mode: "danger-full-access",
 		auto_review_enabled: false,
 		node_repl_auto_review_required: false,
 		node_repl_disabled: false,
-		workspaces: {},
+		// workspaces 为空时真实客户端整键省略，不发空对象。
 		turn_started_at_unix_ms: options.turnStartedAtUnixMs ?? Date.now(),
 		analytics_enabled: options.analyticsEnabled ?? true,
 		model: modelId,
 	};
+	if (options.reasoningEffort) metadata.reasoning_effort = options.reasoningEffort;
+	return metadata;
+}
+
+/** 真实客户端把本轮生效的 reasoning effort 写进 turn metadata 的 extra 键。 */
+function readReasoningEffort(payload: PayloadRecord): string | undefined {
+	const reasoning = payload.reasoning;
+	if (!isObjectRecord(reasoning)) return undefined;
+	const effort = reasoning.effort;
+	return typeof effort === "string" && effort.length > 0 ? effort : undefined;
 }
 
 /** client_metadata 主体：键集合与真实 codex 抓包一致。 */
@@ -199,7 +259,18 @@ export function injectCodexMetadata(
 	const base = currentIdentity;
 	const identity = identityForHostSession(base, hostSessionId);
 	const { turnId, rootTurnId } = nextCodexTurnIdentity(base);
-	const turnMetadata = buildCodexTurnMetadata({ identity, turnId, rootTurnId, modelId: model.id });
+	const reasoningEffort = readReasoningEffort(payload);
+	const turnMetadata = buildCodexTurnMetadata({
+		identity,
+		turnId,
+		rootTurnId,
+		modelId: model.id,
+		...(reasoningEffort ? { reasoningEffort } : {}),
+	});
+	const turnMetadataJson = JSON.stringify(turnMetadata);
+	// 同一份 blob 留给请求头复用：真实客户端 body 的 client_metadata 与
+	// x-codex-turn-metadata 请求头字面相同。
+	rememberTurnMetadata(identity.sessionId, turnMetadataJson);
 
 	const next: PayloadRecord = {
 		...payload,
@@ -213,7 +284,7 @@ export function injectCodexMetadata(
 			identity,
 			turnId,
 			rootTurnId,
-			turnMetadataJson: JSON.stringify(turnMetadata),
+			turnMetadataJson,
 		}),
 	};
 	return next;
@@ -226,13 +297,17 @@ export function injectCodexMetadata(
 export function getCodexRequestHeaders(hostSessionId?: string): Record<string, string> {
 	const identity = identityForHostSession(currentIdentity, hostSessionId);
 	const { installationId, sessionId, threadId, windowId } = identityFor(identity);
-	return {
+	const headers: Record<string, string> = {
 		"session-id": sessionId,
 		"thread-id": threadId,
 		"x-client-request-id": threadId,
 		"x-codex-window-id": windowId,
 		[INSTALLATION_ID_KEY]: installationId,
 	};
+	// 取本请求 body 侧刚写下的同一份 blob；取不到就省略，绝不临时另生成一份。
+	const turnMetadata = pendingTurnMetadata.get(sessionId);
+	if (turnMetadata) headers[TURN_METADATA_KEY] = turnMetadata;
+	return headers;
 }
 
 /**
@@ -250,6 +325,7 @@ export const CODEX_DYNAMIC_HEADER_KEYS: readonly string[] = [
 	"x-client-request-id",
 	"x-codex-window-id",
 	INSTALLATION_ID_KEY,
+	TURN_METADATA_KEY,
 ];
 
 const DYNAMIC_HEADER_KEY_SET = new Set(CODEX_DYNAMIC_HEADER_KEYS);
