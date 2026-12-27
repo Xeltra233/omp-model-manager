@@ -62,12 +62,18 @@ async function notifyModelAvailability(
 
 async function reconcilePersistedProviderRuntime(
 	pi: ExtensionAPI,
+	ctx: ExtensionCommandContext,
 	providerId: string,
 	provider: StoredProvider,
 	document: StateDocument,
 ): Promise<void> {
 	try {
 		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures);
+		const active = ctx.model;
+		if (active?.provider === providerId && active.api === "openai-responses") {
+			const next = ctx.modelRegistry.find(providerId, active.id);
+			if (next && next.baseUrl !== active.baseUrl) await pi.setModel(next);
+		}
 	} catch (error) {
 		throw new Error(t("models.yml/models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /reload 重试。", { error: formatUnknownError(error) }));
 	}
@@ -96,7 +102,7 @@ export async function saveProviderConfiguration(
 		&& stored.models.some((model) => model.id === ctx.model?.id)
 		? ctx.model.id
 		: undefined;
-	await reconcilePersistedProviderRuntime(pi, draft.providerId, stored, nextState);
+	await reconcilePersistedProviderRuntime(pi, ctx, draft.providerId, stored, nextState);
 	if (oldProviderId && oldProviderId !== draft.providerId) unregisterManagedProvider(pi, oldProviderId);
 
 	ctx.ui.notify(t("已保存接入 {providerId}", { providerId: draft.providerId }), "info");
@@ -145,7 +151,7 @@ export async function saveModelConfiguration(
 		? await persistModelRenameConfiguration(ctx, prepare, draft.providerId, replacedModelId, newModelId)
 		: await persistModelConfiguration(ctx, prepare, draft.providerId, newModelId);
 	const stored = nextState.providers[draft.providerId]!;
-	await reconcilePersistedProviderRuntime(pi, draft.providerId, stored, nextState);
+	await reconcilePersistedProviderRuntime(pi, ctx, draft.providerId, stored, nextState);
 	const newFullId = getModelFullId(draft.providerId, newModelId);
 	await notifyModelAvailability(ctx, draft.providerId, newModelId, oldFullId);
 
@@ -177,7 +183,7 @@ export async function saveNewProviderWithModelConfiguration(
 	};
 	const nextState = await persistManagedConfiguration(ctx, prepare);
 	const stored = nextState.providers[providerDraft.providerId]!;
-	await reconcilePersistedProviderRuntime(pi, providerDraft.providerId, stored, nextState);
+	await reconcilePersistedProviderRuntime(pi, ctx, providerDraft.providerId, stored, nextState);
 	await notifyModelAvailability(ctx, providerDraft.providerId, modelDraft.modelId.trim(), undefined, t("已创建并启用模型"));
 }
 
@@ -228,7 +234,7 @@ export async function deleteModelConfiguration(
 	} catch (error) {
 		ctx.ui.notify(t("模型已删除，但 enabledModels 清理失败：{error}", { error: formatUnknownError(error) }), "warning");
 	}
-	if (stored) await reconcilePersistedProviderRuntime(pi, providerId, stored, nextState);
+	if (stored) await reconcilePersistedProviderRuntime(pi, ctx, providerId, stored, nextState);
 	else unregisterManagedProvider(pi, providerId);
 	ctx.ui.notify(t("已删除模型 {fullId}", { fullId }), "info");
 	await withModelRescue(ctx, pi, { providerId, modelId }, { reason: t("模型 {fullId} 已删除", { fullId }) });

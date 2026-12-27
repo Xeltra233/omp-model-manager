@@ -36,7 +36,6 @@ const BUILT_IN_CLIENT_HEADER_PROFILE_IDS = new Set<BuiltInClientHeaderProfileId>
 const RESERVED_REQUEST_HEADER_PROFILE_IDS = new Set(["claude-code", "codex-cli", "claude-code-live", "codex-cli-live"]);
 const INPUT_KINDS = new Set<ModelInputKind>(["text", "image"]);
 const THINKING_LEVELS = new Set<string>(ALL_THINKING_LEVELS);
-const OPENAI_SERVICE_TIERS = new Set<OpenAIServiceTier>(["priority"]);
 
 interface ProviderMetadata {
 	clientHeaderProfile?: ClientHeaderProfileId;
@@ -153,8 +152,8 @@ function readOptionalClientHeaderProfile(record: Record<string, unknown>, key: s
 function readOptionalOpenAIServiceTier(record: Record<string, unknown>, key: string, path: string): OpenAIServiceTier | undefined {
 	const value = readOptionalString(record, key, path);
 	if (value === undefined) return undefined;
-	if (!OPENAI_SERVICE_TIERS.has(value as OpenAIServiceTier)) fail(`${path}.${key}`, t("未知 OpenAI service tier：{value}", { value }));
-	return value as OpenAIServiceTier;
+	if (value !== "priority" && value !== "ultrafast") fail(`${path}.${key}`, t("未知 OpenAI service tier：{value}", { value }));
+	return value;
 }
 
 function readInputKinds(record: Record<string, unknown>, key: string, path: string): ModelInputKind[] {

@@ -88,6 +88,11 @@ function buildModelsConfigModelEntry(
 	if (model.baseUrl) entry.baseUrl = model.baseUrl;
 	else delete entry.baseUrl;
 	entry.reasoning = model.reasoning;
+	if (provider.managed && (model.api ?? provider.api) === "openai-responses") {
+		entry.preferWebsockets = model.preferWebsockets !== false;
+	} else if (provider.managed && (existing?.api ?? provider.api) === "openai-responses") {
+		delete entry.preferWebsockets;
+	}
 	const thinking = buildModelThinkingConfig(model.api || provider.api, model.id, model.reasoning, model.thinking);
 	if (thinking) entry.thinking = thinking;
 	else delete entry.thinking;

@@ -6,6 +6,10 @@
 
 import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
+import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import { ResponsesSockets } from "./responses-websocket.ts";
+import { appendUrlPath } from "./runtime-base-url.ts";
 import { HttpProxyAgent } from "http-proxy-agent";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { t } from "./i18n.ts";
@@ -15,7 +19,8 @@ import { DEFAULT_PROVIDER_HTTP_PROXY_URL } from "./types.ts";
 
 export interface ProviderProxyRoute {
 	upstreamOrigin: string;
-	proxyUrl: string;
+	proxyUrl?: string;
+	responses?: { endpoint: URL; sockets: ResponsesSockets };
 	/** 转发时求值的请求头提供者，可缺省。 */
 	requestHeaderProvider?: ProxyRequestHeaderProvider;
 }
@@ -34,6 +39,7 @@ export interface TemporaryLocalProxyRoute {
 }
 
 const ROUTES = new Map<string, ProviderProxyRoute>();
+const responsesRoutePrefix = randomUUID();
 let server: http.Server | undefined;
 let listenPromise: Promise<number> | undefined;
 let listenPort: number | undefined;
@@ -188,14 +194,15 @@ function writeUpstreamRequestError(response: ServerResponse, error: Error): void
 
 function forwardPlainHttp(
 	target: URL,
-	proxy: URL,
+	proxy: URL | undefined,
 	request: IncomingMessage,
 	response: ServerResponse,
 	extraHeaders?: Record<string, string>,
+	body?: Buffer,
 ): void {
-	ensureSupportedProxyProtocol(proxy);
+	if (proxy) ensureSupportedProxyProtocol(proxy);
 	const headers = buildForwardRequestHeaders(target, request, extraHeaders);
-	const agent = new HttpProxyAgent(proxy);
+	const agent = proxy ? new HttpProxyAgent(proxy) : undefined;
 	const upstreamRequest = http.request({
 		hostname: target.hostname,
 		port: getUrlPort(target),
@@ -204,23 +211,25 @@ function forwardPlainHttp(
 		headers,
 		agent,
 	}, (upstreamResponse) => pipeResponse(upstreamResponse, response));
-	upstreamRequest.once("close", () => agent.destroy());
+	if (agent) upstreamRequest.once("close", () => agent.destroy());
 	bindClientAbort(request, response, upstreamRequest);
 	upstreamRequest.on("error", (error) => writeUpstreamRequestError(response, error));
-	// [喵喵喵]: 请求体直接流向上游，避免图像等大 payload 在本地代理中形成完整内存副本 (2026-07-17)
-	request.pipe(upstreamRequest);
+	// Only handshake fallback needs a buffered POST; ordinary proxy requests stream through.
+	if (body) upstreamRequest.end(body);
+	else request.pipe(upstreamRequest);
 }
 
 function forwardHttps(
 	target: URL,
-	proxy: URL,
+	proxy: URL | undefined,
 	request: IncomingMessage,
 	response: ServerResponse,
 	extraHeaders?: Record<string, string>,
+	body?: Buffer,
 ): void {
-	ensureSupportedProxyProtocol(proxy);
+	if (proxy) ensureSupportedProxyProtocol(proxy);
 	const headers = buildForwardRequestHeaders(target, request, extraHeaders);
-	const agent = new HttpsProxyAgent(proxy);
+	const agent = proxy ? new HttpsProxyAgent(proxy) : undefined;
 	const upstreamRequest = https.request({
 		hostname: target.hostname,
 		port: getUrlPort(target),
@@ -229,26 +238,54 @@ function forwardHttps(
 		headers,
 		agent,
 	}, (upstreamResponse) => pipeResponse(upstreamResponse, response));
-	upstreamRequest.once("close", () => agent.destroy());
+	if (agent) upstreamRequest.once("close", () => agent.destroy());
 	bindClientAbort(request, response, upstreamRequest);
 	upstreamRequest.on("error", (error) => writeUpstreamRequestError(response, error));
-	request.pipe(upstreamRequest);
+	if (body) upstreamRequest.end(body);
+	else request.pipe(upstreamRequest);
 }
 
-function forwardRequest(route: ProviderProxyRoute, request: IncomingMessage, response: ServerResponse, routePath: string): void {
-	const target = new URL(routePath, route.upstreamOrigin);
-	const proxy = new URL(route.proxyUrl);
+async function forwardRequest(route: ProviderProxyRoute, request: IncomingMessage, response: ServerResponse, routePath: string): Promise<void> {
+	const target = route.responses?.endpoint ?? new URL(routePath, route.upstreamOrigin);
+	const proxy = route.proxyUrl ? new URL(route.proxyUrl) : undefined;
 	const sessionIdHeader = request.headers["session-id"];
 	const hostSessionId = typeof sessionIdHeader === "string" && sessionIdHeader.length > 0
 		? sessionIdHeader
 		: undefined;
 	const extraHeaders = route.requestHeaderProvider?.(hostSessionId);
+	let body: Buffer | undefined;
+	if (route.responses) {
+		if (request.method !== "POST" || routePath !== "/responses" || request.headers.origin) {
+			response.writeHead(404).end();
+			return;
+		}
+		if (!request.headers["content-encoding"]) {
+			const controller = new AbortController();
+			response.once("close", () => controller.abort());
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk);
+			body = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks);
+			const headers = new Headers();
+			for (const [name, value] of Object.entries(buildForwardRequestHeaders(target, request, extraHeaders))) {
+				headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+			}
+			const result = await route.responses.sockets.request(target, headers, JSON.parse(body.toString()), controller.signal, route.proxyUrl, hostSessionId);
+			if (result?.body) {
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				response.flushHeaders();
+				const events = Readable.from(result.body);
+				events.once("error", (error) => response.destroy(error));
+				events.pipe(response);
+				return;
+			}
+		}
+	}
 	if (target.protocol === "http:") {
-		forwardPlainHttp(target, proxy, request, response, extraHeaders);
+		forwardPlainHttp(target, proxy, request, response, extraHeaders, body);
 		return;
 	}
 	if (target.protocol === "https:") {
-		forwardHttps(target, proxy, request, response, extraHeaders);
+		forwardHttps(target, proxy, request, response, extraHeaders, body);
 		return;
 	}
 	throw new Error(t("不支持的上游协议：{protocol}", { protocol: target.protocol }));
@@ -274,7 +311,7 @@ function handleRequest(request: IncomingMessage, response: ServerResponse): void
 			const path = `/${rest.join("/")}${localUrl.search}`;
 			await forwardRequest(route, request, response, path);
 		} catch (error) {
-			writeProxyError(response, error);
+			if (!response.destroyed) writeProxyError(response, error);
 		}
 	})();
 }
@@ -324,6 +361,19 @@ async function ensureServerForRoute(): Promise<number> {
 	const port = await ensureServer();
 	if (closingPromise) throw new Error(t("本地代理服务正在关闭，请稍后重试"));
 	return port;
+}
+
+// Only the registered endpoint can be reached, never a host/path from the caller.
+export async function getResponsesBaseUrl(providerId: string, modelId: string, baseUrl: string, proxyUrl?: string, requestHeaderProvider?: ProxyRequestHeaderProvider): Promise<string> {
+	const endpoint = new URL(appendUrlPath(baseUrl, "responses"));
+	const routeId = `${providerId}/${responsesRoutePrefix}/${modelId}`;
+	const proxy = proxyUrl ? parseHttpProxyUrl(proxyUrl).href : undefined;
+	const port = await ensureServerForRoute();
+	ROUTES.set(routeId, {
+		upstreamOrigin: endpoint.origin, proxyUrl: proxy, requestHeaderProvider,
+		responses: { endpoint, sockets: new ResponsesSockets() },
+	});
+	return `http://127.0.0.1:${port}/${encodeURIComponent(routeId)}`;
 }
 
 export async function getLocalProxyBaseUrl(
@@ -380,16 +430,22 @@ export function restoreProviderLocalProxyRoutes(
 	snapshot: ReadonlyMap<string, ProviderProxyRoute>,
 ): void {
 	removeProviderLocalProxyRoutes(providerId);
-	for (const [routeId, route] of snapshot) ROUTES.set(routeId, { ...route });
+	for (const [routeId, route] of snapshot) {
+		const responses = route.responses && { endpoint: route.responses.endpoint, sockets: new ResponsesSockets() };
+		ROUTES.set(routeId, { ...route, responses });
+	}
 }
 
 export function removeProviderLocalProxyRoutes(providerId: string): void {
-	for (const routeId of ROUTES.keys()) {
-		if (isProviderRouteId(routeId, providerId)) ROUTES.delete(routeId);
+	for (const [routeId, route] of ROUTES) {
+		if (!isProviderRouteId(routeId, providerId)) continue;
+		route.responses?.sockets.close();
+		ROUTES.delete(routeId);
 	}
 }
 
 async function closeServerLifecycle(): Promise<void> {
+	for (const route of ROUTES.values()) route.responses?.sockets.close();
 	ROUTES.clear();
 	const pendingListen = listenPromise;
 	if (pendingListen) {

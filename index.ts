@@ -140,12 +140,14 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 				for (const warning of warnings) {
 					transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
 				}
-				// 当前会话已选中的模型对象在 startup 阶段被缓存；仅更新 registry 不会替换它，
-				// 需要把同一模型重新选一次，才能让当前会话立刻使用新的 Codex 请求头。
-				const activeModel = ctx.model;
-				if (activeModel && providerIds.includes(activeModel.provider)) {
-					const replacement = ctx.modelRegistry.find(activeModel.provider, activeModel.id);
-					if (replacement && replacement !== activeModel) await pi.setModel(replacement);
+			}
+			// The active model can still point at the pre-session URL or stale headers.
+			const activeModel = ctx.model;
+			if (activeModel && currentState.providers[activeModel.provider]?.managed) {
+				const replacement = ctx.modelRegistry.find(activeModel.provider, activeModel.id);
+				const changedHeaders = headerTargets.some((target) => target.providerId === activeModel.provider);
+				if (replacement && replacement !== activeModel && (changedHeaders || replacement.baseUrl !== activeModel.baseUrl)) {
+					await pi.setModel(replacement);
 				}
 			}
 		} catch (error) {

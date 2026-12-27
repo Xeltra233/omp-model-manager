@@ -27,6 +27,7 @@ export interface ModelsConfigModelEntry {
 	reasoning?: boolean;
 	thinking?: { mode: string; efforts?: string[]; [key: string]: unknown };
 	thinkingLevelMap?: Record<string, string | null>;
+	preferWebsockets?: boolean;
 	input?: ("text" | "image")[];
 	contextWindow?: number;
 	maxTokens?: number;

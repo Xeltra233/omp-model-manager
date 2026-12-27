@@ -26,7 +26,7 @@ export type OpenAIChatCompatibilityMode = "standard" | "compatible";
 export type BuiltInClientHeaderProfileId = "claude-code" | "codex-cli";
 export type ClientHeaderProfileId = "recommended" | "disabled" | BuiltInClientHeaderProfileId | "custom";
 export type CompatSettings = Record<string, unknown>;
-export type OpenAIServiceTier = "priority";
+export type OpenAIServiceTier = "priority" | "ultrafast";
 
 export const DEFAULT_PROVIDER_HTTP_PROXY_URL = "http://127.0.0.1:7890";
 
@@ -89,6 +89,8 @@ export interface StoredModel {
 	requestHeaderProfileId?: string;
 	customClientHeaders?: Record<string, string>;
 	openAIServiceTier?: OpenAIServiceTier;
+	/** Managed Responses models prefer WebSocket unless explicitly disabled. */
+	preferWebsockets?: boolean;
 	compat?: CompatSettings;
 }
 
@@ -161,6 +163,8 @@ export interface ModelDraft {
 	contextWindow: number;
 	maxTokens: number;
 	openAIServiceTier?: OpenAIServiceTier;
+	/** Managed Responses models prefer WebSocket unless explicitly disabled. */
+	preferWebsockets?: boolean;
 	claudeCode1mContext?: boolean;
 	selectedIndex: number;
 }

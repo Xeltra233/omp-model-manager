@@ -120,6 +120,8 @@ In OMP interactive mode, use any of the following slash commands:
   - `google-generative-ai` (Google Gemini)
 - Probe & Pick: Test connection and retrieve remote model IDs directly from the form.
 - Fine-grained controls: Multimodal capabilities (vision), reasoning/thinking modes, context window sizes, token limits.
+- **Fast mode** for OpenAI Responses: Off (default), Fast (`priority`), or [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode) (`ultrafast`, higher cost, requires upstream support).
+- **WebSocket** is on by default for new and existing managed Responses models. Keep the HTTP(S) base URL. A failed handshake falls back to HTTP streaming. Turn it off per model independently of the speed tier.
 
 ### 3. Comprehensive Thinking Levels & Protocol Adaptation
 - **Full 7-Level Ladder**: Supports `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. All levels are unlocked by default and never silently pruned by built-in model regexes or protocol presets.

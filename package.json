@@ -1,6 +1,6 @@
 {
   "name": "omp-model-manager",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "An interactive TUI model and custom provider manager for OMP (Oh My Pi) with dual YAML/JSON models persistence, request-header profiles, proxy routing, and protocol compatibility.",
   "type": "module",
   "main": "./index.ts",
@@ -22,6 +22,7 @@
     "state-document.ts",
     "openai-responses-payload.ts",
     "openai-service-tier.ts",
+    "responses-websocket.ts",
     "claude-code-compat.ts",
     "codex-compat.ts",
     "builtin-model-catalog.ts",
@@ -103,6 +104,7 @@
     "https-proxy-agent": "^9.1.0",
     "minimatch": "^10.2.6",
     "proper-lockfile": "^4.1.2",
+    "ws": "^8.23.4",
     "yaml": "^2.7.0"
   }
 }

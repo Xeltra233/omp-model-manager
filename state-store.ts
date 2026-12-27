@@ -151,6 +151,7 @@ function buildStoredModelFromModelsConfig(
 	// 否则 Anthropic 模型会退回 legacy thinking，Claude 4.7+ 直接 400。
 	if (isObjectRecord(model.thinking)) stored.thinking = cloneJson(model.thinking) as StoredModel["thinking"];
 	if (modelCompat) stored.compat = modelCompat;
+	if (managed && effectiveApi === "openai-responses") stored.preferWebsockets = model.preferWebsockets !== false;
 	const modelMetadata = metadata.models[getFullModelId(providerId, model.id)];
 	if (effectiveApi === "openai-responses" && modelMetadata?.openAIServiceTier) {
 		stored.openAIServiceTier = modelMetadata.openAIServiceTier;

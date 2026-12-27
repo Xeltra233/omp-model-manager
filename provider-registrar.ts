@@ -15,6 +15,7 @@ import { formatUnknownError } from "./common.ts";
 import { t } from "./i18n.ts";
 import {
 	getLocalProxyBaseUrl,
+	getResponsesBaseUrl,
 	getProviderHttpProxyUrl,
 	isProviderHttpProxyEnabled,
 	removeProviderLocalProxyRoutes,
@@ -87,19 +88,21 @@ async function buildRuntimeProviderConfig(
 ): Promise<ProviderConfig> {
 	const upstreamRuntimeBaseUrl = resolveRuntimeBaseUrl(provider.api, provider.baseUrl);
 	removeProviderLocalProxyRoutes(providerId);
-	if (!isProviderHttpProxyEnabled(provider)) {
-		return buildProviderConfigWithBaseUrl(provider, upstreamRuntimeBaseUrl, requestHeaderProfiles, clientHeaderCaptures);
-	}
-
-	const proxyUrl = getProviderHttpProxyUrl(provider);
+	const proxyUrl = isProviderHttpProxyEnabled(provider) ? getProviderHttpProxyUrl(provider) : undefined;
 	const headerProvider = buildCodexHeaderProvider(provider);
-	const runtimeBaseUrl = await getLocalProxyBaseUrl(providerId, upstreamRuntimeBaseUrl, proxyUrl, headerProvider);
+	const runtimeBaseUrl = proxyUrl
+		? await getLocalProxyBaseUrl(providerId, upstreamRuntimeBaseUrl, proxyUrl, headerProvider)
+		: upstreamRuntimeBaseUrl;
 	const modelRuntimeBaseUrls = new Map<string, string>();
 	for (const model of provider.models) {
 		const upstreamModelBaseUrl = resolveModelRuntimeBaseUrl(provider, model);
-		if (!upstreamModelBaseUrl) continue;
-		const routeId = `${providerId}/model/${model.id}`;
-		modelRuntimeBaseUrls.set(model.id, await getLocalProxyBaseUrl(routeId, upstreamModelBaseUrl, proxyUrl, headerProvider));
+		if ((model.api ?? provider.api) === "openai-responses" && model.preferWebsockets !== false) {
+			const baseUrl = upstreamModelBaseUrl ?? resolveRuntimeBaseUrl("openai-responses", provider.baseUrl);
+			modelRuntimeBaseUrls.set(model.id, await getResponsesBaseUrl(providerId, model.id, baseUrl, proxyUrl, headerProvider));
+		} else if (proxyUrl && upstreamModelBaseUrl) {
+			const routeId = `${providerId}/model/${model.id}`;
+			modelRuntimeBaseUrls.set(model.id, await getLocalProxyBaseUrl(routeId, upstreamModelBaseUrl, proxyUrl, headerProvider));
+		}
 	}
 	return buildProviderConfigWithBaseUrl(
 		provider,
@@ -196,6 +199,8 @@ function buildModelConfig(
 		api: model.api as ProviderModelConfig["api"],
 		baseUrl: runtimeBaseUrl ?? resolveModelRuntimeBaseUrl(provider, model),
 		reasoning: model.reasoning,
+		// The loopback hop speaks SSE; only the upstream hop negotiates WS.
+		...((model.api ?? provider.api) === "openai-responses" ? { preferWebsockets: false } : {}),
 		// [喵喵喵]: OMP 按模型里的 thinking.mode 决定 anthropic 发 adaptive 还是 budget。
 		// 动态注册时丢掉它，Claude 4.7+ 会退回 legacy thinking 并 400。
 		thinking: buildModelThinkingConfig(
