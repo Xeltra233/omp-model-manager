@@ -59,7 +59,7 @@ const modelsDocument = {
 	},
 };
 
-test("OMP 启动自动收敛旧 Codex 请求头并刷新当前会话模型", async () => {
+test("OMP resume 刷新旧 Codex 请求头和代理地址，不重选模型覆盖会话档位", async (t) => {
 	await writeFile(MODELS_YML_PATH, serializeModelsYaml(modelsDocument), "utf8");
 	await writeFile(MODELS_JSON_PATH, serializeModelsJson(modelsDocument), "utf8");
 	await writeFile(STATE_PATH, `${JSON.stringify({
@@ -94,11 +94,18 @@ test("OMP 启动自动收敛旧 Codex 请求头并刷新当前会话模型", asy
 	const activeModel = {
 		provider: "gateway",
 		id: "gpt-6-astra",
+		api: "openai-responses",
+		baseUrl: "https://gw.test/v1",
 		headers: staleCodexHeaders,
+		contextWindow: 16000,
 	};
 	const replacementModel = {
 		provider: "gateway",
 		id: "gpt-6-astra",
+		api: activeModel.api,
+		baseUrl: activeModel.baseUrl,
+		contextWindow: 32000,
+		compat: { promptCacheSessionHeader: "session-id" },
 		resolveHeaders: async () => ({
 			originator: "codex_cli_rs",
 			"user-agent": "codex_cli_rs/0.177.4 (Windows 10.0.19045; x86_64) WindowsTerminal",
@@ -122,13 +129,25 @@ test("OMP 启动自动收敛旧 Codex 请求头并刷新当前会话模型", asy
 	await modelManagerExtension(fakePi);
 	const sessionStart = handlers.get("session_start");
 	assert.ok(sessionStart, "扩展必须注册 session_start 处理器");
-	await sessionStart({ reason: "startup" }, ctx);
+	t.after(async () => handlers.get("session_shutdown")?.({ type: "session_shutdown" }, ctx));
+	// OMP 的冷启动和 --resume 发出相同的 session_start，不携带 reason。
+	await sessionStart({ type: "session_start" }, ctx);
 
-	assert.deepEqual(selectedModels, [replacementModel], "收敛后必须重新选择当前模型以刷新其缓存对象");
+	assert.deepEqual(selectedModels, [], "同模型刷新不能向会话追加 default 档选模记录");
+	assert.equal(ctx.model?.headers, undefined);
+	assert.deepEqual(await ctx.model?.resolveHeaders?.(), await replacementModel.resolveHeaders());
+	assert.deepEqual(ctx.model?.compat, replacementModel.compat);
+	assert.equal(ctx.model?.contextWindow, 16000);
 	const registeredHeader = registered.get("gateway")?.models?.[0]?.headers?.["user-agent"];
 	assert.match(registeredHeader ?? "", /^codex_cli_rs\/0\.177\.4 /);
 	const saved = (await readModelsConfigSnapshot()).document;
 	const savedHeader = saved.providers.gateway?.models?.[0]?.headers?.["user-agent"];
 	assert.match(savedHeader ?? "", /^codex_cli_rs\/0\.177\.4 /);
+
+	// 请求头已经同步，再次恢复时只有本地代理地址变化。
+	replacementModel.baseUrl = "http://127.0.0.1:23456/responses-route";
+	await sessionStart({ type: "session_start" }, ctx);
+	assert.equal(ctx.model?.baseUrl, replacementModel.baseUrl);
+	assert.deepEqual(selectedModels, []);
 	assert.deepEqual(notifications, []);
 });

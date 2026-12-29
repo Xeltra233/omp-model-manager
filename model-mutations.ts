@@ -21,7 +21,7 @@ import {
 	replaceProviderInEnabledModelsForNextOmpStart,
 	verifyNativeModelAvailable,
 } from "./models-config-sync.ts";
-import { reconcileProvider, unregisterManagedProvider } from "./provider-registrar.ts";
+import { reconcileProvider, refreshActiveModelTransport, unregisterManagedProvider } from "./provider-registrar.ts";
 import { withModelRescue } from "./rescue.ts";
 import { deleteModelFromDocument, deleteProviderFromDocument, getModelFullId, upsertModelInDocument, upsertProviderInDocument } from "./state-document.ts";
 import type { ModelDraft, ProviderDraft, StateDocument, StoredProvider } from "./types.ts";
@@ -71,8 +71,7 @@ async function reconcilePersistedProviderRuntime(
 		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures);
 		const active = ctx.model;
 		if (active?.provider === providerId && active.api === "openai-responses") {
-			const next = ctx.modelRegistry.find(providerId, active.id);
-			if (next && next.baseUrl !== active.baseUrl) await pi.setModel(next);
+			await refreshActiveModelTransport(pi, active, ctx.modelRegistry);
 		}
 	} catch (error) {
 		throw new Error(t("models.yml/models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /reload 重试。", { error: formatUnknownError(error) }));

@@ -7,7 +7,7 @@
 //   - reconcileProvider 是保存后的完整 runtime 同步入口，统一处理 register/unregister 与回滚。
 //   - getClientHeadersForProfile 在这里调，把客户端请求头 profile 翻译成模型级 headers。
 
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { buildModelThinkingConfig } from "./anthropic-thinking.ts";
 import { isBuiltinProviderId } from "./builtin-model-catalog.ts";
 import { mergeCompatSettings } from "./compat-settings.ts";
@@ -45,6 +45,30 @@ type ProviderConfig = Parameters<ExtensionAPI["registerProvider"]>[1];
 type ProviderModelConfig = NonNullable<ProviderConfig["models"]>[number];
 
 const REGISTERED_PROVIDER_CONFIGS = new Map<string, ProviderConfig>();
+
+// OMP 的 pi.setModel 即使重选同一模型也会追加 default 档的 model_change。
+// 只同步已选模型的连接参数，保留宿主恢复的档位、思考深度及会话级覆盖。
+export async function refreshActiveModelTransport(
+	pi: ExtensionAPI,
+	active: NonNullable<ExtensionContext["model"]>,
+	registry: ExtensionContext["modelRegistry"],
+	changedHeaders = false,
+): Promise<void> {
+	const next = registry.find(active.provider, active.id);
+	if (!next || next === active || (!changedHeaders && next.baseUrl === active.baseUrl)) return;
+	if (next.provider !== active.provider || next.id !== active.id) return;
+	if (next.api !== active.api) {
+		// 编辑接入切换协议时，仍需宿主重新初始化模型。
+		await pi.setModel(next);
+		return;
+	}
+	active.baseUrl = next.baseUrl;
+	active.preferWebsockets = next.preferWebsockets;
+	active.headers = next.headers;
+	active.resolveHeaders = next.resolveHeaders;
+	active.compat = next.compat;
+	active.compatConfig = next.compatConfig;
+}
 
 function buildProviderConfig(
 	provider: StoredProvider,

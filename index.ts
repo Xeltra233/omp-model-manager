@@ -28,7 +28,7 @@ import {
 	normalizeProviderBaseUrlsInDocument,
 } from "./state-document.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
-import { buildModelRequestHeaders, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
+import { buildModelRequestHeaders, refreshActiveModelTransport, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
 import { createRequestPipeline } from "./request-pipeline.ts";
 import { createEmptyState, readState } from "./state-store.ts";
 import { runDashboard } from "./tui/dashboard.ts";
@@ -141,14 +141,10 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 					transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
 				}
 			}
-			// The active model can still point at the pre-session URL or stale headers.
 			const activeModel = ctx.model;
 			if (activeModel && currentState.providers[activeModel.provider]?.managed) {
-				const replacement = ctx.modelRegistry.find(activeModel.provider, activeModel.id);
 				const changedHeaders = headerTargets.some((target) => target.providerId === activeModel.provider);
-				if (replacement && replacement !== activeModel && (changedHeaders || replacement.baseUrl !== activeModel.baseUrl)) {
-					await pi.setModel(replacement);
-				}
+				await refreshActiveModelTransport(pi, activeModel, ctx.modelRegistry, changedHeaders);
 			}
 		} catch (error) {
 			configurationBlocked = true;
