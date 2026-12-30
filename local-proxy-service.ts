@@ -214,7 +214,7 @@ function forwardPlainHttp(
 	if (agent) upstreamRequest.once("close", () => agent.destroy());
 	bindClientAbort(request, response, upstreamRequest);
 	upstreamRequest.on("error", (error) => writeUpstreamRequestError(response, error));
-	// Only handshake fallback needs a buffered POST; ordinary proxy requests stream through.
+	// Responses fallback uses the original buffered POST; ordinary proxy requests stream through.
 	if (body) upstreamRequest.end(body);
 	else request.pipe(upstreamRequest);
 }
@@ -270,6 +270,7 @@ async function forwardRequest(route: ProviderProxyRoute, request: IncomingMessag
 				headers.set(name, Array.isArray(value) ? value.join(", ") : value);
 			}
 			const result = await route.responses.sockets.request(target, headers, JSON.parse(body.toString()), controller.signal, route.proxyUrl, hostSessionId);
+			if (controller.signal.aborted || response.destroyed) return;
 			if (result?.body) {
 				response.writeHead(200, { "content-type": "text/event-stream" });
 				response.flushHeaders();

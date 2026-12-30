@@ -123,7 +123,7 @@ git -C ~/.omp/agent/extensions/omp-model-manager pull
 - 自动探测：连接测试上游 API 并拉取全部可用模型 ID，无需手工核对。
 - 细粒度参数：独立调整输入多模态支持（文本/视觉）、Reasoning/Thinking 协议开关、上下文窗口大小、最大 token 数。
 - OpenAI Responses 模型的 **Fast mode** 可选关闭（默认）、Fast（`priority`）或 [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode)（`ultrafast`，费用更高，需要上游支持）。
-- **WebSocket** 默认开启，已有托管 Responses 模型也适用。仍填写 HTTP(S) API 根地址；握手失败会回退到 HTTP 流式请求。可在模型编辑器单独关闭，与加速档位互不影响。
+- **WebSocket** 默认开启，已有托管 Responses 模型也适用。仍填写 HTTP(S) API 根地址。握手失败，或首条消息报 503、明确拒绝 WebSocket 时，自动回退一次 HTTP 流式请求。已收到响应创建或输出事件后不再重发。可在模型编辑器单独关闭，与加速档位互不影响。
 
 ### 3. 完整思考深度与协议自适应（Thinking Levels）
 - **完整 7 档深度支持**：支持 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` 完整等级梯队，默认全部开放可用，不再因模型名模式或内置规则在界面中隐式裁剪。
