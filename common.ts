@@ -2,6 +2,10 @@
 
 import { t } from "./i18n.ts";
 
+export function isImageCountBudget(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 export function isObjectRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }

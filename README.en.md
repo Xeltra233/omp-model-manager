@@ -120,6 +120,7 @@ In OMP interactive mode, use any of the following slash commands:
   - `google-generative-ai` (Google Gemini)
 - Probe & Pick: Test connection and retrieve remote model IDs directly from the form.
 - Fine-grained controls: Multimodal capabilities (vision), reasoning/thinking modes, context window sizes, token limits.
+- **Image limit** (tested with OMP 19.7.0): Press `I` on the `/omm` dashboard to raise the default of 5 images per request or choose **Unlimited** (`fallbackImageCountBudget: off`). This applies only when neither the model nor the host has a specific rule. To override one model, enable **Vision input**, set **Image limit** to a positive integer (`imageCountBudget`), and press `Ctrl+S`. Choose **Inherit from OMP** to remove the override. Images from chat history count. Request size and upstream limits still apply.
 - **Fast mode** for OpenAI Responses: Off (default), Fast (`priority`), or [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode) (`ultrafast`, higher cost, requires upstream support).
 - **WebSocket** is on by default for new and existing managed Responses models. Keep the HTTP(S) base URL. A failed handshake or an initial error reporting 503 or unsupported WebSocket triggers one HTTP streaming fallback. Requests are not replayed after a response creation or output event. Turn WebSocket off per model independently of the speed tier.
 

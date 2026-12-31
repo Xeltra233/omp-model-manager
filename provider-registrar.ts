@@ -47,7 +47,7 @@ type ProviderModelConfig = NonNullable<ProviderConfig["models"]>[number];
 const REGISTERED_PROVIDER_CONFIGS = new Map<string, ProviderConfig>();
 
 // OMP 的 pi.setModel 即使重选同一模型也会追加 default 档的 model_change。
-// 只同步已选模型的连接参数，保留宿主恢复的档位、思考深度及会话级覆盖。
+// 只同步已选模型的连接参数和图片上限，保留宿主恢复的档位、思考深度及会话级覆盖。
 export async function refreshActiveModelTransport(
 	pi: ExtensionAPI,
 	active: NonNullable<ExtensionContext["model"]>,
@@ -55,8 +55,13 @@ export async function refreshActiveModelTransport(
 	changedHeaders = false,
 ): Promise<void> {
 	const next = registry.find(active.provider, active.id);
-	if (!next || next === active || (!changedHeaders && next.baseUrl === active.baseUrl)) return;
-	if (next.provider !== active.provider || next.id !== active.id) return;
+	if (!next || next === active || next.provider !== active.provider || next.id !== active.id) return;
+	// 图片张数与地址无关；恢复继承时也要清除当前模型上的旧覆盖。
+	if (active.imageCountBudget !== next.imageCountBudget) {
+		if (next.imageCountBudget === undefined) delete active.imageCountBudget;
+		else active.imageCountBudget = next.imageCountBudget;
+	}
+	if (!changedHeaders && next.baseUrl === active.baseUrl) return;
 	if (next.api !== active.api) {
 		// 编辑接入切换协议时，仍需宿主重新初始化模型。
 		await pi.setModel(next);
@@ -235,6 +240,7 @@ function buildModelConfig(
 		) as ProviderModelConfig["thinking"],
 		thinkingLevelMap: model.thinkingLevelMap,
 		input: model.input,
+		...(model.imageCountBudget !== undefined ? { imageCountBudget: model.imageCountBudget } : {}),
 		cost: model.cost,
 		contextWindow: model.contextWindow,
 		maxTokens: model.maxTokens,

@@ -107,6 +107,8 @@ function buildModelsConfigModelEntry(
 		delete entry.thinkingLevelMap;
 	}
 	entry.input = copyInput(model.input);
+	if (model.imageCountBudget !== undefined) entry.imageCountBudget = model.imageCountBudget;
+	else delete entry.imageCountBudget;
 	entry.contextWindow = model.contextWindow;
 	entry.maxTokens = model.maxTokens;
 	entry.cost = copyCost(model.cost);

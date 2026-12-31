@@ -70,7 +70,7 @@ async function reconcilePersistedProviderRuntime(
 	try {
 		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures);
 		const active = ctx.model;
-		if (active?.provider === providerId && active.api === "openai-responses") {
+		if (active?.provider === providerId) {
 			await refreshActiveModelTransport(pi, active, ctx.modelRegistry);
 		}
 	} catch (error) {

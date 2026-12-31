@@ -54,6 +54,33 @@ async function nextComponent(components: Rows[], index: number): Promise<Rows> {
 	return components[index]!;
 }
 
+test("视觉开启后可设图片上限；无效输入和取消保留原值，跟随 OMP 清除覆盖", async () => {
+	const { ctx, components } = harness();
+	const model = { ...draft(), modelId: "vision", imageCountBudget: 12 };
+	const warnings: string[] = [];
+	ctx.ui.notify = (message) => { warnings.push(message); };
+	const inputs = ["12.5", "20abc", undefined, "30"];
+	ctx.ui.input = async () => inputs.shift();
+	const outcome = editModel(ctx, model, "编辑模型");
+	let editor = components[0]!;
+	assert.doesNotMatch(editor.render(80).join("\n"), /图片上限/);
+	for (let i = 0; i < 3; i++) editor.handleInput(Key.down);
+	editor.handleInput(Key.right);
+	editor.handleInput(Key.down);
+	for (const expected of [12, 12, 12, 30, undefined]) {
+		editor.handleInput(Key.enter);
+		const picker = await nextComponent(components, components.indexOf(editor) + 1);
+		if (expected === undefined) picker.handleInput(Key.home);
+		picker.handleInput(Key.enter);
+		editor = await nextComponent(components, components.indexOf(picker) + 1);
+		assert.equal(model.imageCountBudget, expected);
+		assert.match(editor.render(80).join("\n"), new RegExp(`图片上限\\s+${expected ? `${expected} 张` : "跟随 OMP"}`));
+	}
+	assert.equal(warnings.length, 2);
+	editor.handleInput(Key.ctrl("s"));
+	assert.deepEqual(await outcome, { action: "save", draft: model });
+});
+
 test("模型选择器解码 CSI-u 搜索、忽略释放并返回选中模型", async () => {
 	const { ctx, components } = harness();
 	const outcome = pickModelIdFromList(ctx, "选择模型", ["alpha", "beta"], "");

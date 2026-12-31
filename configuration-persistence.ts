@@ -11,7 +11,7 @@ type RegistryRefreshContext = Pick<ExtensionContext, "modelRegistry">;
 
 import { unlink } from "node:fs/promises";
 import { atomicWriteText } from "./atomic-write.ts";
-import { formatUnknownError, isObjectRecord, stringifyJson } from "./common.ts";
+import { formatUnknownError, isImageCountBudget, isObjectRecord, stringifyJson } from "./common.ts";
 import { withConfigurationLock } from "./configuration-lock.ts";
 import { hashTextContent, readStableTextFileSnapshot } from "./file-snapshot.ts";
 import { t } from "./i18n.ts";
@@ -285,6 +285,24 @@ async function refreshRegistryAfterPersistence(
 		throw new Error(t("models.yml/models.json/state.json 已写入，但当前会话 registry 重载失败：{error}。可执行 /reload 重试。", { error: formatUnknownError(error) }));
 	}
 	return document;
+}
+
+export async function persistFallbackImageCountBudget(
+	ctx: RegistryRefreshContext,
+	budget: StateDocument["fallbackImageCountBudget"],
+): Promise<void> {
+	if (budget !== undefined && budget !== "off" && !isImageCountBudget(budget)) {
+		throw new Error(t("图片上限必须是正整数"));
+	}
+	await refreshRegistryAfterPersistence(ctx, () => persistConfigurationInsideLock(
+		(latest) => ({ document: latest, changedProviderIds: [], removedProviderIds: [] }),
+		(source) => {
+			const next = { ...source };
+			if (budget === undefined) delete next.fallbackImageCountBudget;
+			else next.fallbackImageCountBudget = budget;
+			return next;
+		},
+	));
 }
 
 export async function persistManagedConfiguration(

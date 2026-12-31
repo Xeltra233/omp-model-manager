@@ -11,6 +11,7 @@
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { formatUnknownError } from "../common.ts";
+import { persistFallbackImageCountBudget } from "../configuration-persistence.ts";
 import { getUiLanguage, setUiLanguage, t, type UiLanguage } from "../i18n.ts";
 import { writeUiLanguage } from "../ui-language-settings.ts";
 import {
@@ -37,6 +38,7 @@ import { getBuiltinProviderIds } from "../builtin-model-catalog.ts";
 import type { StateDocument, StoredModel, StoredProvider } from "../types.ts";
 import { editModel } from "./editor-model.ts";
 import { editProvider } from "./editor-provider.ts";
+import { formatImageLimit, promptImageCount } from "./image-budget.ts";
 import { showOptionPicker, showPersistentShortcutMenu, type MenuCursor } from "./persistent-menu.ts";
 import {
 	formatModelListHeader,
@@ -116,6 +118,27 @@ async function selectUiLanguage(ctx: ExtensionCommandContext): Promise<void> {
 	}
 }
 
+
+async function editDefaultImageLimit(ctx: ExtensionCommandContext, current: StateDocument["fallbackImageCountBudget"]): Promise<void> {
+	const choice = await showOptionPicker(ctx, t("默认图片上限 · 仅用于没有单独规则的接入"), [
+		{ id: "default", label: t("OMP 默认（5 张）") },
+		{ id: "custom", label: t("自定义张数…") },
+		{ id: "off", label: t("不限制张数") },
+	], current === undefined ? "default" : current === "off" ? "off" : "custom");
+	if (!choice) return;
+	let budget: StateDocument["fallbackImageCountBudget"];
+	if (choice.id === "off") budget = "off";
+	if (choice.id === "custom") {
+		budget = await promptImageCount(ctx, typeof current === "number" ? current : undefined);
+		if (budget === undefined) return;
+	}
+	if (budget === current) return;
+	try {
+		await persistFallbackImageCountBudget(ctx, budget);
+	} catch (error) {
+		ctx.ui.notify(t("保存失败：{error}", { error: formatUnknownError(error) }), "error");
+	}
+}
 
 // ========== save 流程 ==========
 
@@ -359,7 +382,7 @@ async function createProviderAndModel(pi: ExtensionAPI, ctx: ExtensionCommandCon
 
 // ========== 入口 ==========
 
-type DashboardShortcut = "new-provider" | "header-profiles" | "delete-provider" | "language";
+type DashboardShortcut = "new-provider" | "header-profiles" | "delete-provider" | "language" | "image-limit";
 
 export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
 	const cursor: MenuCursor = { index: 0 };
@@ -384,6 +407,7 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 				{ input: "n", shortcut: "new-provider" },
 				{ input: "h", shortcut: "header-profiles" },
 				{ input: "d", shortcut: "delete-provider" },
+				{ input: "i", shortcut: "image-limit" },
 				{ input: "l", shortcut: "language" },
 			],
 			{
@@ -414,6 +438,7 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 					{ key: "N", label: t("新建接入") },
 					{ key: "D", label: t("删除接入") },
 					{ key: "H", label: t("请求头管理") },
+					{ key: "I", label: t("默认图片上限：{limit}", { limit: formatImageLimit(state.fallbackImageCountBudget ?? 5) }) },
 					{ key: "L", label: t("语言") },
 					{ key: "Esc", label: t("退出") },
 				],
@@ -424,6 +449,7 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 		if (action.type === "shortcut") {
 			if (action.shortcut === "new-provider") await createProviderAndModel(pi, ctx);
 			if (action.shortcut === "header-profiles") await runHeaderProfilesPanel(pi, ctx);
+			if (action.shortcut === "image-limit") await editDefaultImageLimit(ctx, state.fallbackImageCountBudget);
 			if (action.shortcut === "language") await selectUiLanguage(ctx);
 			if (action.shortcut === "delete-provider") {
 				const selectedProviderId = rows[cursor.index]?.providerId;

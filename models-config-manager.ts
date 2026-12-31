@@ -29,6 +29,7 @@ export interface ModelsConfigModelEntry {
 	thinkingLevelMap?: Record<string, string | null>;
 	preferWebsockets?: boolean;
 	input?: ("text" | "image")[];
+	imageCountBudget?: number;
 	contextWindow?: number;
 	maxTokens?: number;
 	cost?: TokenCost;
@@ -51,6 +52,7 @@ export interface ModelsConfigProviderEntry {
 }
 
 export interface ModelsConfigDocument {
+	fallbackImageCountBudget?: number | "off";
 	providers: Record<string, ModelsConfigProviderEntry>;
 	[key: string]: unknown;
 }

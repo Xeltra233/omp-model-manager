@@ -81,6 +81,7 @@ export interface StoredModel {
 	thinking?: ModelThinkingConfig;
 	thinkingLevelMap?: ThinkingLevelMap;
 	input: ModelInputKind[];
+	imageCountBudget?: number;
 	contextWindow: number;
 	maxTokens: number;
 	cost: TokenCost;
@@ -117,6 +118,7 @@ export interface StoredProvider {
 
 export interface StateDocument {
 	version: 2;
+	fallbackImageCountBudget?: number | "off";
 	providers: Record<string, StoredProvider>;
 	/** state.json 中明确由插件创建或接管的 Provider ID。 */
 	managedProviderIds: string[];
@@ -158,6 +160,7 @@ export interface ModelDraft {
 	modelId: string;
 	modelName: string;
 	inputKinds: ModelInputKind[];
+	imageCountBudget?: number;
 	reasoningMode: ReasoningMode;
 	anthropicThinkingProtocol?: AnthropicThinkingProtocol;
 	contextWindow: number;

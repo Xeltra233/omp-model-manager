@@ -6,7 +6,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { getBuiltinProviderDefaults } from "./builtin-model-catalog.ts";
 import { mergeCompatSettings } from "./compat-settings.ts";
-import { cloneJson, cloneStringRecord, hasStringRecordEntries, isObjectRecord } from "./common.ts";
+import { cloneJson, cloneStringRecord, hasStringRecordEntries, isImageCountBudget, isObjectRecord } from "./common.ts";
 import { readStableTextFileSnapshot } from "./file-snapshot.ts";
 import { t } from "./i18n.ts";
 import {
@@ -140,6 +140,7 @@ function buildStoredModelFromModelsConfig(
 		maxTokens: model.maxTokens && model.maxTokens > 0 ? model.maxTokens : 16384,
 		cost: readModelCost(model),
 	};
+	if (isImageCountBudget(model.imageCountBudget)) stored.imageCountBudget = model.imageCountBudget;
 	if (explicitApi && explicitApi !== providerApi) stored.api = explicitApi;
 	if (model.baseUrl && model.baseUrl !== providerBaseUrl) stored.baseUrl = model.baseUrl;
 	if (nativeHeaders) stored.headers = nativeHeaders;
@@ -236,8 +237,10 @@ export async function buildStateDocumentFromModelsConfig(
 		);
 		if (provider) providers[providerId] = provider;
 	}
+	const fallback = document.fallbackImageCountBudget;
 	return {
 		version: 2,
+		fallbackImageCountBudget: fallback === "off" || isImageCountBudget(fallback) ? fallback : undefined,
 		providers,
 		managedProviderIds: Object.entries(providers)
 			.filter(([, provider]) => provider.managed)

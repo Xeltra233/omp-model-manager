@@ -13,6 +13,7 @@ import { resolveAnthropicThinkingProtocol } from "../anthropic-thinking.ts";
 import { t } from "../i18n.ts";
 import { resolveClientHeaderProfile } from "../presets/client-headers.ts";
 import type { AnthropicThinkingProtocol, BuiltInClientHeaderProfileId, ModelDraft, ModelListFetchOutcome, ReasoningMode, StoredClientHeaderCapture, StoredRequestHeaderProfile } from "../types.ts";
+import { formatImageLimit, promptImageCount } from "./image-budget.ts";
 import { fetchModelIds } from "./model-list-fetch.ts";
 import { pickModelIdFromList } from "./model-picker.ts";
 import { showOptionPicker, showPersistentFormMenu, padLabel, type MenuCursor } from "./persistent-menu.ts";
@@ -120,8 +121,11 @@ function buildRows(draft: ModelDraft): FieldRow[] {
 		{ id: "fetch", label: t("重新拉取"), value: t("上游模型列表") },
 		{ id: "modelName", label: t("显示名称"), value: draft.modelName || t("默认 = 模型 ID") },
 		{ id: "visionInput", label: t("视觉支持"), value: describeVisionInput(draft.inputKinds), adjustable: true },
-		{ id: "reasoning", label: "Thinking", value: describeReasoningMode(draft.reasoningMode), adjustable: true },
 	];
+	if (supportsVisionInput(draft.inputKinds)) {
+		rows.push({ id: "imageCountBudget", label: t("图片上限"), value: formatImageLimit(draft.imageCountBudget) });
+	}
+	rows.push({ id: "reasoning", label: "Thinking", value: describeReasoningMode(draft.reasoningMode), adjustable: true });
 	if (shouldShowAnthropicThinkingProtocol(draft)) {
 		rows.push({
 			id: "anthropicThinkingProtocol",
@@ -288,6 +292,18 @@ async function editField(
 		}));
 		const choice = await showOptionPicker(ctx, t("视觉支持"), choices, supportsVisionInput(draft.inputKinds) ? "enabled" : "disabled");
 		if (choice) draft.inputKinds = [...choice.kinds];
+		return;
+	}
+	if (fieldId === "imageCountBudget") {
+		const choice = await showOptionPicker(ctx, t("每次请求的图片上限"), [
+			{ id: "inherit", label: t("跟随 OMP") },
+			{ id: "custom", label: t("自定义张数…") },
+		], draft.imageCountBudget === undefined ? "inherit" : "custom");
+		if (choice?.id === "inherit") delete draft.imageCountBudget;
+		if (choice?.id === "custom") {
+			const count = await promptImageCount(ctx, draft.imageCountBudget);
+			if (count !== undefined) draft.imageCountBudget = count;
+		}
 		return;
 	}
 	if (fieldId === "reasoning") {

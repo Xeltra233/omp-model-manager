@@ -9,7 +9,7 @@
 //   - builtInProviderIds 由调用方传入，校验“接入 ID 不与 pi 内置 id 冲突”
 //     （由调用方从 catalog 边界传入，避免本纯函数模块依赖 Pi 运行时 API）
 
-import { cloneJson, cloneStringRecord, hasStringRecordEntries, stringifyJson, trimOrFallback } from "./common.ts";
+import { cloneJson, cloneStringRecord, hasStringRecordEntries, isImageCountBudget, stringifyJson, trimOrFallback } from "./common.ts";
 import {
 	buildAnthropicThinkingConfig,
 	resolveAnthropicThinkingProtocol,
@@ -187,6 +187,7 @@ export function createModelDraftFromStoredModel(
 		modelId: model.id,
 		modelName: model.name ?? "",
 		inputKinds: [...(model.input ?? preset.inputKinds)],
+		imageCountBudget: model.imageCountBudget,
 		reasoningMode: reasoning ? "enabled" : "disabled",
 		anthropicThinkingProtocol: effectiveApi === "anthropic-messages" ? thinkingProtocol : undefined,
 		contextWindow: model.contextWindow ?? preset.contextWindow,
@@ -279,6 +280,8 @@ export function validateModelDraft(
 		errors.push(t("上下文窗口必须是正整数"));
 	if (!Number.isInteger(draft.maxTokens) || draft.maxTokens <= 0)
 		errors.push(t("最大输出必须是正整数"));
+	if (draft.imageCountBudget !== undefined && !isImageCountBudget(draft.imageCountBudget))
+		errors.push(t("图片上限必须是正整数"));
 
 	const duplicate = (provider?.models ?? []).find((m) => m.id === draft.modelId.trim());
 	if (duplicate && duplicate.id !== replacedModelId)
@@ -408,6 +411,7 @@ export function buildModelFromDraft(
 		maxTokens: draft.maxTokens,
 		cost: cloneJson(existing?.cost) ?? { ...ZERO_COST },
 	};
+	if (draft.imageCountBudget !== undefined) next.imageCountBudget = draft.imageCountBudget;
 	if (existing?.api) next.api = existing.api;
 	if (existing?.baseUrl) next.baseUrl = existing.baseUrl;
 	if (hasStringRecordEntries(existing?.headers)) next.headers = cloneStringRecord(existing?.headers);
