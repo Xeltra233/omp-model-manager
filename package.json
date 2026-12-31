@@ -1,6 +1,6 @@
 {
   "name": "omp-model-manager",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "An interactive TUI model and custom provider manager for OMP (Oh My Pi) with dual YAML/JSON models persistence, request-header profiles, proxy routing, and protocol compatibility.",
   "type": "module",
   "main": "./index.ts",
@@ -25,6 +25,7 @@
     "responses-websocket.ts",
     "claude-code-compat.ts",
     "codex-compat.ts",
+    "opencode-compat.ts",
     "builtin-model-catalog.ts",
     "models-config-manager.ts",
     "models-config-sync.ts",

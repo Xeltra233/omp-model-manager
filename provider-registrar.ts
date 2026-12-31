@@ -25,6 +25,7 @@ import {
 	type ProxyRequestHeaderProvider,
 } from "./local-proxy-service.ts";
 import { getCodexRequestHeaders, stripCodexDynamicHeaders } from "./codex-compat.ts";
+import { getOpenCodeRuntimeHeaders, stripOpenCodeRuntimeHeaders } from "./opencode-compat.ts";
 import { getClientHeadersForProfile, mergeModelRequestHeaders, resolveClientHeaderProfile } from "./presets/client-headers.ts";
 import { resolveRuntimeBaseUrl } from "./runtime-base-url.ts";
 import { CODEX_SESSION_HEADER_NAME } from "./types.ts";
@@ -187,6 +188,7 @@ export function buildModelRequestHeaders(
 		model.contextWindow,
 	);
 	const merged = mergeModelRequestHeaders(model.headers, profileHeaders);
+	if (provider.clientHeaderProfile === "opencode") return stripOpenCodeRuntimeHeaders(merged);
 	if (effectiveApi !== "openai-responses") return merged;
 	if (resolveClientHeaderProfile(provider.clientHeaderProfile, effectiveApi) !== "codex-cli") return merged;
 	// 会话级 Codex 标识（session-id / thread-id / window-id / installation-id）随进程
@@ -222,6 +224,13 @@ function buildModelConfig(
 	clientHeaderCaptures: Partial<Record<BuiltInClientHeaderProfileId, StoredClientHeaderCapture>>,
 	runtimeBaseUrl?: string,
 ): ProviderModelConfig {
+	let compat = buildModelCompatConfig(provider, model);
+	// OMP 19.7 默认按 Claude Code 组装自定义 Messages 请求。仅在运行时允许
+	// 非官方网关接受模板 UA；宿主仍决定认证、官方服务的受保护头和显式禁用项。
+	if (provider.managed && provider.clientHeaderProfile === "opencode"
+		&& (model.api ?? provider.api) === "anthropic-messages" && compat?.allowAnthropicHeaderOverrides === undefined) {
+		compat = { ...compat, allowAnthropicHeaderOverrides: true };
+	}
 	return {
 		id: model.id,
 		name: model.name ?? model.id,
@@ -245,7 +254,7 @@ function buildModelConfig(
 		contextWindow: model.contextWindow,
 		maxTokens: model.maxTokens,
 		headers: buildModelRequestHeaders(provider, model, requestHeaderProfiles, clientHeaderCaptures),
-		compat: buildModelCompatConfig(provider, model) as ProviderModelConfig["compat"],
+		compat: compat as ProviderModelConfig["compat"],
 	};
 }
 
@@ -310,6 +319,7 @@ export async function reconcileProvider(
 	provider: StoredProvider,
 	requestHeaderProfiles: Record<string, StoredRequestHeaderProfile> = {},
 	clientHeaderCaptures: Partial<Record<BuiltInClientHeaderProfileId, StoredClientHeaderCapture>> = {},
+	ctx?: ExtensionContext,
 ): Promise<void> {
 	// registerProvider 的 models 会整体替换目录；内置 provider 必须保留 Pi 已合成的完整目录。
 	if (!(await canRegisterManagedProvider(providerId, provider))) {
@@ -321,6 +331,10 @@ export async function reconcileProvider(
 	let nextConfig: ProviderConfig;
 	try {
 		nextConfig = await buildRuntimeProviderConfig(providerId, provider, requestHeaderProfiles, clientHeaderCaptures);
+		// 注册时合并在接入级，直连、代理和 WS 共用；不写入静态模型或启动目录。
+		if (provider.clientHeaderProfile === "opencode" && ctx) {
+			nextConfig.headers = mergeModelRequestHeaders(stripOpenCodeRuntimeHeaders(provider.headers), getOpenCodeRuntimeHeaders(ctx));
+		}
 	} catch (error) {
 		restoreProviderLocalProxyRoutes(providerId, previousRoutes);
 		throw error;
@@ -381,6 +395,6 @@ export async function registerCatalogFromState(pi: ExtensionAPI, document: State
 }
 
 /** session_start 激活当前 state 的完整 provider transport。 */
-export async function registerAllFromState(pi: ExtensionAPI, document: StateDocument): Promise<string[]> {
-	return reconcileAllFromState(pi, document, reconcileProvider);
+export async function registerAllFromState(pi: ExtensionAPI, document: StateDocument, ctx: ExtensionContext): Promise<string[]> {
+	return reconcileAllFromState(pi, document, (...args) => reconcileProvider(...args, ctx));
 }

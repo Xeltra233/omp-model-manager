@@ -49,7 +49,7 @@ export async function saveRequestHeaderProfileConfiguration(
 		changedProviderIds: findProfileProviderIds(latest, [profileId, ...(oldProfileId ? [oldProfileId] : [])]),
 		removedProviderIds: [],
 	}));
-	const warnings = await registerAllFromState(pi, nextState);
+	const warnings = await registerAllFromState(pi, nextState, ctx);
 	notifyHeaderProfileRefresh(ctx, t("已保存请求头 {profileId}", { profileId: draft.profileId.trim() }), warnings);
 }
 
@@ -64,6 +64,6 @@ export async function deleteRequestHeaderProfileConfiguration(
 		changedProviderIds: findProfileProviderIds(latest, [profileId]),
 		removedProviderIds: [],
 	}));
-	const warnings = await registerAllFromState(pi, nextState);
+	const warnings = await registerAllFromState(pi, nextState, ctx);
 	notifyHeaderProfileRefresh(ctx, t("已删除请求头 {profileId}", { profileId }), warnings);
 }

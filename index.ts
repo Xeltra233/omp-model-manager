@@ -11,7 +11,7 @@
 //   /model-manager     (兼容别名)
 //   /omm               (短别名)
 
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { formatUnknownError } from "./common.ts";
 import { DEFAULT_UI_LANGUAGE, joinLocalizedList, setUiLanguage, t } from "./i18n.ts";
 import { readUiLanguage } from "./ui-language-settings.ts";
@@ -28,7 +28,8 @@ import {
 	normalizeProviderBaseUrlsInDocument,
 } from "./state-document.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
-import { buildModelRequestHeaders, refreshActiveModelTransport, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
+import { buildModelRequestHeaders, reconcileProvider, refreshActiveModelTransport, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
+import { readCachedState } from "./state-cache.ts";
 import { createRequestPipeline } from "./request-pipeline.ts";
 import { createEmptyState, readState } from "./state-store.ts";
 import { runDashboard } from "./tui/dashboard.ts";
@@ -82,7 +83,7 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 				configurationBlocked = false;
 			}
 			const currentState = await readState();
-			for (const warning of await registerAllFromState(pi, currentState)) {
+			for (const warning of await registerAllFromState(pi, currentState, ctx)) {
 				transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
 			}
 			const staleBaseUrlProviderIds = findProvidersNeedingBaseUrlNormalization(currentState);
@@ -136,14 +137,15 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 				// 启动时的 header 收敛发生在初次注册之后；写回 models.yml 后必须重新注册，
 				// 否则当前会话仍沿用旧请求头，直到用户手动重新保存/新增接入。
 				const refreshedState = await readState();
-				const warnings = await registerAllFromState(pi, refreshedState);
+				const warnings = await registerAllFromState(pi, refreshedState, ctx);
 				for (const warning of warnings) {
 					transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
 				}
 			}
 			const activeModel = ctx.model;
 			if (activeModel && currentState.providers[activeModel.provider]?.managed) {
-				const changedHeaders = headerTargets.some((target) => target.providerId === activeModel.provider);
+				const changedHeaders = currentState.providers[activeModel.provider]?.clientHeaderProfile === "opencode"
+					|| headerTargets.some((target) => target.providerId === activeModel.provider);
 				await refreshActiveModelTransport(pi, activeModel, ctx.modelRegistry, changedHeaders);
 			}
 		} catch (error) {
@@ -180,6 +182,18 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 		}
 	});
 
+	// OMP 在同一进程中新建、切换和分支时不一定重新触发 session_start。
+	const refreshOpenCodeSession = async (_event: unknown, ctx: ExtensionContext) => {
+		const state = await readCachedState();
+		for (const [id, provider] of Object.entries(state.providers)) {
+			if (!provider.managed || provider.clientHeaderProfile !== "opencode") continue;
+			await reconcileProvider(pi, id, provider, state.requestHeaderProfiles, state.clientHeaderCaptures, ctx);
+			const active = ctx.model;
+			if (active?.provider === id) await refreshActiveModelTransport(pi, active, ctx.modelRegistry, true);
+		}
+	};
+	pi.on("session_switch", refreshOpenCodeSession);
+	pi.on("session_branch", refreshOpenCodeSession);
 	pi.on("before_provider_request", async (event, ctx) => requestPipeline.transform(event.payload, ctx));
 	pi.on("session_shutdown", async () => {
 		await closeLocalProxyServer();

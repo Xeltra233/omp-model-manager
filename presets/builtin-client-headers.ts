@@ -1,4 +1,11 @@
-// 由私有 request-capture-service 根据真实客户端请求生成；公开插件仅消费这些脱敏后的内置值。
+// OpenCode v2.6.6: packages/core/src/app.ts 和 packages/cli/src/server-process.ts。
+// 只存稳定版 CLI 的静态字段，项目和会话标识仅在运行期加入。
+export const OPENCODE_CLIENT_HEADERS: Record<string, string> = {
+	"user-agent": "opencode/latest/2.6.6/cli",
+	"x-opencode-client": "cli",
+};
+
+// 其余内置值由私有 request-capture-service 生成；公开插件仅消费脱敏后的值。
 
 export const CLAUDE_CODE_CLIENT_HEADERS: Record<string, string> = {
 	"anthropic-beta": "claude-code-20250219,context-1m-2025-08-07,interleaved-thinking-2025-05-14,thinking-token-count-2026-05-13,context-management-2025-06-27,prompt-caching-scope-2026-01-05,mid-conversation-system-2026-04-07,effort-2025-11-24,fallback-credit-2026-06-01",

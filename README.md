@@ -20,7 +20,7 @@
 - 🚀 **交互式 TUI 管理**：在终端中图形化查看、新增、编辑、删除接入点与模型。
 - 🔄 **YAML + JSON 双向原子持久化**：优先无缝读写 OMP 主推的 `models.yml` 格式，同时原子同步 `models.json`，确保 OMP 原生命令（如 `omp models`、`/model`、`--models`）开箱即用。
 - 🔍 **一键拉取上游模型**：支持在线探测上游 OpenAI、Anthropic、Google 服务并自动获取可用模型 ID 列表。
-- 🛡️ **请求头与客户端身份伪装**：内置 Codex CLI / Claude Code 请求头配置与自动推荐，支持中转站身份鉴权。
+- 🛡️ **请求头与客户端身份模拟**：内置 Codex CLI、Claude Code 和 OpenCode 请求头，支持自动推荐和自定义模板。
 - 🌐 **接入点级独立代理**：为特定 API 独立开启 HTTP/HTTPS 代理转发，不污染宿主全局网络。
 - ⚡ **事务性与高可用性**：内置跨进程文件锁、崩溃自动恢复、失效模型自动救援提示，杜绝半写入配置损坏。
 
@@ -138,7 +138,9 @@ git -C ~/.omp/agent/extensions/omp-model-manager pull
 - **Anthropic 协议强制**：OMP 的 `thinking.mode`（`anthropic-adaptive` / `budget`）按官方 per-model 表自动对齐——Claude 4.7+、Fable/Mythos 5、Sonnet 5 系列只接受 adaptive，Claude 4.5 及更早只接受 extended；只接受单一协议的模型在编辑器里标注“模型强制”，启动时自动迁移旧配置。
 
 ### 4. 请求头 Profile 与客户端身份模拟
-- 内置针对中转或特定网关所需的客户端请求头模板（如 Codex CLI、Claude Code 等）。
+- 内置 Codex CLI、Claude Code 和 OpenCode 请求头模板。
+- 在「编辑接入 → 请求头」手选 **OpenCode**，四种协议共用 [OpenCode CLI v2.6.6](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/model-request.ts#L540-L549) 的请求头格式。项目标识按工作目录生成，会话标识随 OMP 会话更新，父子会话和分支共享来源的缓存路由。动态字段不写入模型配置；「快速模板」仅复制静态头。自动推荐、认证和请求体不变。
+- OMP 的 Anthropic Messages 适配器仍可能附带 `x-app` 等宿主字段。官方服务和明确禁止覆盖请求头的接入可能保留宿主的 User-Agent。
 - OpenAI Responses 手选 Codex 或自动推荐为 Codex 时，接入编辑器会标注「自动补全 Codex 指纹（请求头与请求体）」。Chat Completions 只应用请求头模板，不补充 Codex 请求体元数据。
 - 支持用户自定义持久化请求头 Profile，并在接入点间灵活复用。
 

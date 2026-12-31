@@ -82,7 +82,7 @@ test("仅 Responses 的推荐和手选 Codex 标注指纹，切到 Chat 立即�
 test("英文提示区分 Codex 与其他请求头", async (t) => {
 	setUiLanguage("en");
 	t.after(() => setUiLanguage("zh-CN"));
-	for (const clientHeaderProfile of ["recommended", "codex-cli", "disabled", "claude-code", "custom"] as const) {
+	for (const clientHeaderProfile of ["recommended", "codex-cli", "disabled", "claude-code", "opencode", "custom"] as const) {
 		const { menu, outcome } = openEditor({ ...createChatDraft(), api: "openai-responses", clientHeaderProfile });
 		const text = menu.render(80).join("\n");
 		if (clientHeaderProfile === "recommended" || clientHeaderProfile === "codex-cli") {
@@ -91,6 +91,28 @@ test("英文提示区分 Codex 与其他请求头", async (t) => {
 		menu.handleInput(Key.escape);
 		await outcome;
 	}
+});
+
+test("OpenCode 是独立请求头，切换协议后保持选择且不叠加 Codex", async () => {
+	const draft = createChatDraft();
+	const editor = openEditor(draft);
+	const select = async (...keys: string[]) => {
+		for (const key of keys) editor.menu.handleInput(key);
+		editor.menu.handleInput(Key.enter);
+		await nextTick();
+	};
+	await select(Key.end);
+	assert.match(editor.menu.render(80).join("\n"), /OpenCode/);
+	await select(Key.end, Key.up);
+	assert.equal(draft.clientHeaderProfile, "opencode");
+	await select(Key.home);
+	await select(Key.home);
+	assert.equal(draft.api, "openai-responses");
+	const text = editor.menu.render(80).join("\n");
+	assert.match(text, /请求头\s+OpenCode/);
+	assert.doesNotMatch(text, /Codex/);
+	editor.menu.handleInput(Key.ctrl("s"));
+	assert.deepEqual(await editor.outcome, { action: "save", draft });
 });
 
 test("Chat 接入的协议兼容支持左右键两态切换并显示说明", async () => {

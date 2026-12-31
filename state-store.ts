@@ -20,6 +20,7 @@ import {
 } from "./models-config-manager.ts";
 import {
 	getClientHeadersForProfile,
+	resolveClientHeaderProfile,
 	stripManagedClientHeaders,
 } from "./presets/client-headers.ts";
 import { normalizeThinkingLevelMap } from "./presets/thinking.ts";
@@ -41,7 +42,7 @@ import type {
 	TokenCost,
 	TokenCostTier,
 } from "./types.ts";
-import { ZERO_COST } from "./types.ts";
+import { CODEX_SESSION_HEADER_NAME, ZERO_COST } from "./types.ts";
 
 const API_KINDS = new Set<ApiKind>(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
 const INPUT_KINDS = new Set<ModelInputKind>(["text", "image"]);
@@ -151,7 +152,12 @@ function buildStoredModelFromModelsConfig(
 	// [喵喵喵]: OMP 靠 thinking.mode 决定发 adaptive 还是 budget；注册层必须原样带上，
 	// 否则 Anthropic 模型会退回 legacy thinking，Claude 4.7+ 直接 400。
 	if (isObjectRecord(model.thinking)) stored.thinking = cloneJson(model.thinking) as StoredModel["thinking"];
-	if (modelCompat) stored.compat = modelCompat;
+	// Codex 自动生成的会话头不是用户覆盖，切换模板时不能跟到下一种客户端。
+	if (managed && effectiveApi === "openai-responses" && resolveClientHeaderProfile(clientHeaderProfile, effectiveApi) === "codex-cli"
+		&& modelCompat?.promptCacheSessionHeader === CODEX_SESSION_HEADER_NAME) {
+		delete modelCompat.promptCacheSessionHeader;
+	}
+	if (modelCompat && Object.keys(modelCompat).length) stored.compat = modelCompat;
 	if (managed && effectiveApi === "openai-responses") stored.preferWebsockets = model.preferWebsockets !== false;
 	const modelMetadata = metadata.models[getFullModelId(providerId, model.id)];
 	if (effectiveApi === "openai-responses" && modelMetadata?.openAIServiceTier) {

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { cloneJson, isObjectRecord, stringifyJson, stripJsonNoise } from "./common.ts";
 import { readStableTextFileSnapshot, type FileSignature } from "./file-snapshot.ts";
 import { t } from "./i18n.ts";
-import { ALL_THINKING_LEVELS } from "./types.ts";
+import { ALL_THINKING_LEVELS, BUILT_IN_CLIENT_HEADER_PROFILES } from "./types.ts";
 import type {
 	ApiKind,
 	BuiltInClientHeaderProfileId,
@@ -31,8 +31,8 @@ export const STATE_PATH = join(STATE_DIR, "state.json");
 export const CONFIGURATION_TRANSACTION_PATH = join(STATE_DIR, "config-transaction.json");
 
 const API_KINDS = new Set<ApiKind>(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
-const CLIENT_HEADER_PROFILE_IDS = new Set<ClientHeaderProfileId>(["recommended", "disabled", "claude-code", "codex-cli", "custom"]);
-const BUILT_IN_CLIENT_HEADER_PROFILE_IDS = new Set<BuiltInClientHeaderProfileId>(["claude-code", "codex-cli"]);
+const CLIENT_HEADER_PROFILE_IDS: readonly ClientHeaderProfileId[] = ["recommended", "disabled", ...BUILT_IN_CLIENT_HEADER_PROFILES, "custom"];
+// 旧版允许自定义 ID 为 opencode；读盘时仍按 custom:opencode 区分，不拒绝整份配置。
 const RESERVED_REQUEST_HEADER_PROFILE_IDS = new Set(["claude-code", "codex-cli", "claude-code-live", "codex-cli-live"]);
 const INPUT_KINDS = new Set<ModelInputKind>(["text", "image"]);
 const THINKING_LEVELS = new Set<string>(ALL_THINKING_LEVELS);
@@ -145,7 +145,7 @@ function readApiKind(record: Record<string, unknown>, key: string, path: string)
 function readOptionalClientHeaderProfile(record: Record<string, unknown>, key: string, path: string): ClientHeaderProfileId | undefined {
 	const value = readOptionalString(record, key, path);
 	if (value === undefined) return undefined;
-	if (!CLIENT_HEADER_PROFILE_IDS.has(value as ClientHeaderProfileId)) fail(`${path}.${key}`, t("未知请求头：{value}", { value }));
+	if (!CLIENT_HEADER_PROFILE_IDS.includes(value as ClientHeaderProfileId)) fail(`${path}.${key}`, t("未知请求头：{value}", { value }));
 	return value as ClientHeaderProfileId;
 }
 
@@ -339,8 +339,8 @@ function readCommonMetadataFields(parsed: Record<string, unknown>, base: Metadat
 	if (rawCaptures !== undefined) {
 		if (!isObjectRecord(rawCaptures)) fail(".clientHeaderCaptures", t("必须是对象"));
 		for (const [profileId, capture] of Object.entries(rawCaptures)) {
-			if (!BUILT_IN_CLIENT_HEADER_PROFILE_IDS.has(profileId as BuiltInClientHeaderProfileId)) {
-				fail(`.clientHeaderCaptures.${profileId}`, t("只能保存 ClaudeCode/Codex 内置 profile 的抓包数据"));
+			if (!BUILT_IN_CLIENT_HEADER_PROFILES.includes(profileId as BuiltInClientHeaderProfileId)) {
+				fail(`.clientHeaderCaptures.${profileId}`, t("只能保存内置请求头的抓包数据"));
 			}
 			clientHeaderCaptures[profileId as BuiltInClientHeaderProfileId] = readClientHeaderCapture(
 				capture,

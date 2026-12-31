@@ -68,10 +68,11 @@ async function reconcilePersistedProviderRuntime(
 	document: StateDocument,
 ): Promise<void> {
 	try {
-		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures);
+		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures, ctx);
 		const active = ctx.model;
 		if (active?.provider === providerId) {
-			await refreshActiveModelTransport(pi, active, ctx.modelRegistry);
+			// 只切换请求头不改变 URL，也要替换当前模型的 headers / resolveHeaders。
+			await refreshActiveModelTransport(pi, active, ctx.modelRegistry, true);
 		}
 	} catch (error) {
 		throw new Error(t("models.yml/models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /reload 重试。", { error: formatUnknownError(error) }));

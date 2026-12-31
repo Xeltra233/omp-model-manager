@@ -1,12 +1,9 @@
-// 客户端请求头：5 个模式（recommended / disabled / claude-code / codex-cli / custom）。
-// ClaudeCode profile 的 body metadata 信号由 ../claude-code-compat.ts 在请求发送前补齐。
-//
-// [喵喵喵]: 内置值由私有抓包工具生成，公开插件不携带捕获能力 (2026-07-26)
+// 客户端请求头的静态部分，供模型配置、模型列表和运行时注册共用。
 
 import { cloneStringRecord, hasStringRecordEntries } from "../common.ts";
 import { t } from "../i18n.ts";
 import type { ApiKind, BuiltInClientHeaderProfileId, ClientHeaderProfileId, CompatSettings, StoredClientHeaderCapture } from "../types.ts";
-import { CLAUDE_CODE_CLIENT_HEADERS, CODEX_CLI_CLIENT_HEADERS } from "./builtin-client-headers.ts";
+import { CLAUDE_CODE_CLIENT_HEADERS, CODEX_CLI_CLIENT_HEADERS, OPENCODE_CLIENT_HEADERS } from "./builtin-client-headers.ts";
 
 const ANTHROPIC_INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
 const ANTHROPIC_CONTEXT_1M_BETA = "context-1m-2025-08-07";
@@ -16,6 +13,7 @@ export function getClientHeaderProfileLabel(profile: ClientHeaderProfileId): str
 	if (profile === "recommended") return t("自动推荐");
 	if (profile === "disabled") return t("不添加");
 	if (profile === "custom") return t("自定义请求头");
+	if (profile === "opencode") return "OpenCode";
 	return profile === "claude-code" ? "ClaudeCode" : "Codex";
 }
 
@@ -119,6 +117,15 @@ export function getClientHeadersForProfile(
 ): Record<string, string> | undefined {
 	const resolved = resolveClientHeaderProfile(profile, api);
 	if (resolved === "disabled") return undefined;
+	if (resolved === "opencode") {
+		// 抓包中的项目、会话、鉴权均不能成为下一次请求的常量。
+		const headers = { ...OPENCODE_CLIENT_HEADERS };
+		for (const [key, value] of Object.entries(clientHeaderCaptures.opencode?.headers ?? {})) {
+			const name = key.toLowerCase();
+			if (Object.hasOwn(headers, name) && value) headers[name] = value;
+		}
+		return headers;
+	}
 	if (resolved === "claude-code") {
 		const headers = hasStringRecordEntries(clientHeaderCaptures[resolved]?.headers)
 			? clientHeaderCaptures[resolved]!.headers

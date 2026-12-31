@@ -20,7 +20,7 @@ In OMP (Oh My Pi), adding and maintaining custom model providers normally requir
 - 🚀 **Interactive TUI Management**: Graphically browse, add, edit, and delete providers and models within your terminal.
 - 🔄 **YAML + JSON Dual Atomic Persistence**: Reads and writes OMP's primary `models.yml` format while synchronizing `models.json` atomically. Native OMP commands (`omp models`, `/model`, `--models`) work seamlessly out-of-the-box.
 - 🔍 **Upstream Model Discovery**: Query upstream OpenAI, Anthropic, or Google endpoints to fetch available model IDs with one click.
-- 🛡️ **Request Headers & Client Impersonation**: Built-in header profiles for Codex CLI and Claude Code, with support for custom profiles.
+- 🛡️ **Request Headers & Client Impersonation**: Built-in header profiles for Codex CLI, Claude Code, and OpenCode, with support for custom profiles.
 - 🌐 **Per-Provider Local Proxy**: Route specific providers through custom HTTP/HTTPS proxies without modifying system-wide environment variables.
 - ⚡ **Transactional Resilience**: Multi-file transaction locks, automatic crash recovery, and model rescue on deletion or rename.
 
@@ -136,7 +136,8 @@ In OMP interactive mode, use any of the following slash commands:
 - **Seamless Migration**: Stored configurations containing legacy null limits (e.g. historical `minimal: null` or `xhigh/max: null`) are smoothly upgraded upon loading.
 
 ### 4. Request Header Profiles
-- Pre-configured headers for tools like Codex CLI and Claude Code.
+- Choose **OpenCode** under **Edit provider → Headers** to use the [OpenCode CLI v2.6.6](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/model-request.ts#L540-L549) header format across all four APIs. The working directory determines the project ID. Session IDs follow OMP sessions; children and forks share their source’s cache affinity. Dynamic fields stay out of model files. Quick templates copy only static headers. Recommendations, authentication and request bodies are unchanged.
+- OMP's Anthropic Messages adapter can still add host headers such as `x-app`. Official services and providers that explicitly disallow overrides may keep the host User-Agent.
 - For OpenAI Responses, selecting Codex directly or via Recommended shows “Codex fingerprint: auto (headers + body)” in the provider editor. Chat Completions applies only the header template, without Codex body metadata.
 - Create, manage, and assign reusable custom header profiles across multiple providers.
 
